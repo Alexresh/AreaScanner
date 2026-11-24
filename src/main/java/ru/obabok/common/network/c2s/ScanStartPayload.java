@@ -28,9 +28,9 @@ public record ScanStartPayload(
         this(
             buf.readLong(),
             ScanPacketUtils.readBlockArea(buf),
+            buf.readUtf(100),
             buf.readUtf(),
-            buf.readUtf(),
-            buf.readUtf()
+            buf.readUtf(100)
         );
     }
 

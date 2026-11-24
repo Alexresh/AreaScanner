@@ -21,17 +21,10 @@ public final class ServerScanConfig {
 
     public static final Map<String, Integer> VALUES = new HashMap<>();
 
-    // Имена параметров (для suggest и валидации)
     public static final String[] KEYS = {
-            "budget", "nbt", "chunks", "packets", "deltaPos", "pendingNbt", "maxSelectedBlock"
+            "budget", "nbt", "chunks", "packets", "deltaPos", "pendingNbt", "maxSelectedBlock", "maxRange", "maxWhitelistLength"
     };
 
-//    public static final int SCAN_BUDGET_MS = 30;
-//    public static final int MAX_NBT_READS_PER_TICK = 20;
-//    public static final int MAX_CHUNK_LOADS_PER_TICK = 20;
-//    public static final int MAX_PACKETS_PER_TICK = 20;
-//    public static final int MAX_DELTA_POSITIONS_PER_PACKET = 1024;
-//    public static final int MAX_PENDING_NBT = 192;
 
     private static final Map<String, Integer> DEFAULTS = Map.of(
             "budget", 3,
@@ -40,7 +33,9 @@ public final class ServerScanConfig {
             "packets", 20,
             "deltaPos", 1024,
             "pendingNbt", 192,
-            "maxSelectedBlock", 10000
+            "maxSelectedBlock", 10000,
+            "maxRange", 1000,
+            "maxWhitelistLength", 8192
     );
 
     // Ограничения: min, max
@@ -51,7 +46,9 @@ public final class ServerScanConfig {
             "packets", new int[]{1, 1024},
             "deltaPos", new int[]{1, 8192},
             "pendingNbt", new int[]{1, 1024},
-            "maxSelectedBlock", new int[]{1, 50000}
+            "maxSelectedBlock", new int[]{1, Integer.MAX_VALUE},
+            "maxRange", new int[]{1, Integer.MAX_VALUE},
+            "maxWhitelistLength", new int[]{1, 32767} //max readUtf
     );
 
     static {
@@ -87,6 +84,14 @@ public final class ServerScanConfig {
 
     public static int getMaxSelectedBlocks(){
         return VALUES.get("maxSelectedBlock");
+    }
+
+    public static int getMaxRange(){
+        return VALUES.get("maxRange");
+    }
+
+    public static int getMaxWhitelistLength(){
+        return VALUES.get("maxWhitelistLength");
     }
 
     public static void load() {

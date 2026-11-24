@@ -11,6 +11,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import ru.obabok.client.gui.screens.MaterialListScreen;
+import ru.obabok.common.References;
 import ru.obabok.common.model.BlockArea;
 import ru.obabok.client.models.ScanState;
 import ru.obabok.client.util.ChunkScheduler;
@@ -18,6 +19,7 @@ import ru.obabok.client.render.RenderUtil;
 import ru.obabok.client.util.WhitelistManager;
 import ru.obabok.common.BlockMatcher;
 import ru.obabok.common.model.Whitelist;
+import ru.obabok.common.model.WhitelistException;
 
 import java.util.HashSet;
 import java.util.Iterator;
@@ -212,10 +214,16 @@ public class Scan {
         while (iterator.hasNext()) {
             BlockPos blockPos = iterator.next();
             if (blockPos.getX() >> 4 == chunkPos.x() && blockPos.getZ() >> 4 == chunkPos.z()) {
-                if(!BlockMatcher.matches(whitelist, world.getBlockState(blockPos), world, blockPos)){
-                    iterator.remove();
-                    renderDirty = true;
-                    MaterialListScreen.addBlock(world.getBlockState(blockPos).getBlock(), -1);
+                try {
+                    if(!BlockMatcher.matches(whitelist, world.getBlockState(blockPos), world, blockPos)){
+                        iterator.remove();
+                        renderDirty = true;
+                        MaterialListScreen.addBlock(world.getBlockState(blockPos).getBlock(), -1);
+                    }
+                } catch (WhitelistException e){
+                    References.LOGGER.error(e.getMessage());
+                    stopScan();
+                    return;
                 }
             }
         }
@@ -238,12 +246,16 @@ public class Scan {
     //adds blocks to selected blocks
     public static void processBlock(BlockPos blockPos, BlockState blockState, Level world){
         if (whitelist == null) return;
-
-        if (BlockMatcher.matches(whitelist, blockState, world, blockPos)) {
-            if(selectedBlocks.add(blockPos)){
-                renderDirty = true;
+        try {
+            if (BlockMatcher.matches(whitelist, blockState, world, blockPos)) {
+                if(selectedBlocks.add(blockPos)){
+                    renderDirty = true;
+                }
+                MaterialListScreen.addBlock(blockState.getBlock(), 1);
             }
-            MaterialListScreen.addBlock(blockState.getBlock(), 1);
+        } catch (WhitelistException e) {
+            References.LOGGER.error(e.getMessage());
+            stopScan();
         }
 
         //checkFinished();

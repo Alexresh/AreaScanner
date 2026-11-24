@@ -20,14 +20,18 @@ public class ServerScanManager {
         return INSTANCE;
     }
 
-    public void startJob(ServerPlayer player, long jobId, BlockArea range, String whitelistName, Whitelist whitelist, String sharedName) {
+    public boolean startJob(ServerPlayer player, long jobId, BlockArea range, String whitelistName, Whitelist whitelist, String sharedName) {
         for (int i = 0; i < jobs.size(); i++) {
+            if(jobs.get(i).getJobId() == jobId){
+                return false;
+            }
             if(player.getUUID().equals(jobs.get(i).getOwner().getUUID()) && Objects.equals(jobs.get(i).getSharedName(), sharedName)){
                 jobs.get(i).stop("Restarted", false);
                 deleteJob(i);
             }
         }
         jobs.add(new FastScanJob(player, jobId, range, whitelist, sharedName, whitelistName));
+        return true;
     }
 
     public void stopJob(ServerPlayer player, long jobId, String cause){

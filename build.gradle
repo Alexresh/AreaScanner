@@ -32,6 +32,13 @@ loom {
 			sourceSet sourceSets.client
 		}
 	}
+	runs {
+		client {
+			client()
+			getProgramArguments().add("--username")
+			getProgramArguments().add("ObabokIde")
+		}
+	}
 }
 
 dependencies {

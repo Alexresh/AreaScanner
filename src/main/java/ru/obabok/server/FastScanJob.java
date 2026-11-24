@@ -24,6 +24,7 @@ import ru.obabok.common.References;
 import ru.obabok.common.model.BlockArea;
 import ru.obabok.common.model.JobInfo;
 import ru.obabok.common.model.Whitelist;
+import ru.obabok.common.model.WhitelistException;
 import ru.obabok.common.network.s2c.ScanChunkSummaryPayload;
 import ru.obabok.common.network.s2c.ScanDeltaPayload;
 import ru.obabok.common.network.s2c.ScanFullCompletedPayload;
@@ -298,11 +299,16 @@ public class FastScanJob {
                         if (selectedBlocks.contains(p)) continue;
 
                         BlockState state = chunk.getBlockState(pos);
-                        if (BlockMatcher.matches(whitelist, state, world, pos)) {
-                            if (selectedBlocks.add(p)) {
-                                output.add(p);
-                                materialList.addTo(state.getBlock(), 1);
+                        try {
+                            if (BlockMatcher.matches(whitelist, state, world, pos)) {
+                                if (selectedBlocks.add(p)) {
+                                    output.add(p);
+                                    materialList.addTo(state.getBlock(), 1);
+                                }
                             }
+                        } catch (WhitelistException e){
+                            stop("Whitelist error: " + e.getMessage(), true);
+                            return;
                         }
                     }
                 }
@@ -369,10 +375,14 @@ public class FastScanJob {
         if (!isInRange(pos)) return;
         if (!scanCompleted && !scannedChunks.contains(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4))) return;
 
-        boolean oldMatch = BlockMatcher.matches(whitelist, oldState, world, pos);
-        boolean newMatch = BlockMatcher.matches(whitelist, newState, world, pos);
-        if (oldMatch == newMatch) return;
-        queueDelta(pos, newMatch, oldState, newState);
+        try {
+            boolean oldMatch = BlockMatcher.matches(whitelist, oldState, world, pos);
+            boolean newMatch = BlockMatcher.matches(whitelist, newState, world, pos);
+            if (oldMatch == newMatch) return;
+            queueDelta(pos, newMatch, oldState, newState);
+        } catch (WhitelistException e) {
+            stop("Whitelist error: " + e.getMessage(), true);
+        }
     }
 
     private void queueDelta(BlockPos pos, boolean add, BlockState oldState, BlockState newState) {
