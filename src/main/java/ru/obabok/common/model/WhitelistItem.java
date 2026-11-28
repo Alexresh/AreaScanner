@@ -1,10 +1,13 @@
 package ru.obabok.common.model;
 
 
+import net.minecraft.core.Direction;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 public class WhitelistItem {
     public String block;
@@ -12,6 +15,7 @@ public class WhitelistItem {
     public String blastResistance;
     public String pistonBehavior;
 
+    public ArrayList<Neighbor> neighbors;
 
     public WhitelistItem(@Nullable String _block, @Nullable String _waterlogged, @Nullable String _blastResistance, @Nullable String _pistonBehavior){
         if(_block != null){
@@ -26,6 +30,33 @@ public class WhitelistItem {
         if(_pistonBehavior != null){
             this.pistonBehavior = _pistonBehavior;
         }
+    }
+
+    public WhitelistItem setNeighbor(Direction direction, WhitelistItem item) throws IllegalStateException{
+        if(neighbors == null) neighbors = new ArrayList<>(6);
+        for (int i = 0; i < neighbors.size(); i++) {
+            if(neighbors.get(i).direction() == direction){
+                neighbors.set(i, new Neighbor(direction, item));
+                return this;
+            }
+        }
+        if(neighbors.size() >= 6) throw new IllegalStateException("Can add maximum 6 neighbor");
+        neighbors.add(new Neighbor(direction, item));
+        return this;
+    }
+
+    public void removeNeighbor(Direction direction) {
+        if(neighbors == null) return;
+
+        int index = -1;
+        for (int i = 0; i < neighbors.size(); i++) {
+            if(neighbors.get(i).direction() == direction){
+                index = i;
+            }
+        }
+        if(index != -1) neighbors.remove(index);
+
+        if(neighbors.isEmpty()) neighbors = null;
     }
 
     @Override
@@ -54,7 +85,23 @@ public class WhitelistItem {
             joiner.add("blastResistance: " + blastResistance);
         }
 
+        if (hasNeighbors()) {
+            String neighborsText = neighbors.stream()
+                    .map(Neighbor::toString)
+                    .collect(Collectors.joining(
+                            "," + nl + "    ",
+                            "[" + nl + "    ",
+                            nl + "  ]"
+                    ));
+
+            joiner.add("neighbors: " + neighborsText);
+        }
+
         return joiner.toString();
+    }
+
+    public boolean hasNeighbors(){
+        return neighbors != null && !neighbors.isEmpty();
     }
 
     @Override
@@ -65,6 +112,24 @@ public class WhitelistItem {
         return Objects.equals(block, that.block) &&
                 Objects.equals(waterlogged, that.waterlogged) &&
                 Objects.equals(blastResistance, that.blastResistance) &&
-                Objects.equals(pistonBehavior, that.pistonBehavior);
+                Objects.equals(pistonBehavior, that.pistonBehavior) &&
+                Objects.equals(neighbors, that.neighbors);
     }
+
+    @Override
+    public int hashCode() {
+        Object normalizedNeighbors = (neighbors == null || neighbors.isEmpty())
+                ? null
+                : neighbors;
+
+        return Objects.hash(
+                block,
+                waterlogged,
+                blastResistance,
+                pistonBehavior,
+                normalizedNeighbors
+        );
+    }
+
+    public record Neighbor(Direction direction, WhitelistItem item){    }
 }
