@@ -20,14 +20,29 @@ public class ServerScanManager {
         return INSTANCE;
     }
 
-    public void startJob(ServerPlayer player, long jobId, BlockArea range, String whitelistName, Whitelist whitelist, String sharedName) {
+    public String startJob(ServerPlayer player, long jobId, BlockArea range, String whitelistName, Whitelist whitelist, String sharedName) {
+        if(jobs.size() >= ServerScanConfig.getMaxScansTotal()) {
+            return "The maximum number of scans has been reached /scanset maxScansTotal x";
+        }
+        int perPlayerScanLimit = 0;
         for (int i = 0; i < jobs.size(); i++) {
-            if(player.getUUID().equals(jobs.get(i).getOwner().getUUID()) && Objects.equals(jobs.get(i).getSharedName(), sharedName)){
-                jobs.get(i).stop("Restarted", false);
-                deleteJob(i);
+            if(jobs.get(i).getJobId() == jobId){
+                return "Job id is already exist";
+            }
+            if(player.getUUID().equals(jobs.get(i).getOwner().getUUID())){
+                if(Objects.equals(jobs.get(i).getSharedName(), sharedName)) {
+                    jobs.get(i).stop("Restarted", false);
+                    deleteJob(i);
+                } else {
+                    perPlayerScanLimit++;
+                }
             }
         }
+        if(perPlayerScanLimit >= ServerScanConfig.getMaxScansPerPlayer()) {
+            return "The maximum number of scans for a single player has been reached /scanset maxScansPerPlayer x";
+        }
         jobs.add(new FastScanJob(player, jobId, range, whitelist, sharedName, whitelistName));
+        return "";
     }
 
     public void stopJob(ServerPlayer player, long jobId, String cause){
@@ -88,10 +103,10 @@ public class ServerScanManager {
     public String subscribe(ServerPlayer player, long jobId){
         for (int i = 0; i < jobs.size(); i++) {
             FastScanJob job = jobs.get(i);
-            if(job.getWorld().dimension().identifier() != player.level().dimension().identifier()){
-                return "[wrong world] jobWorld: " + job.getWorld().dimension().identifier() + " ServerWorld: " + player.level().dimension().identifier();
-            }
             if (job.getJobId() == jobId) {
+                if(!job.getWorld().dimension().identifier().equals(player.level().dimension().identifier())){
+                    return "[wrong world] jobWorld: " + job.getWorld().dimension().identifier() + " ServerWorld: " + player.level().dimension().identifier();
+                }
                 job.subscribe(player);
                 return null;
             }
@@ -109,8 +124,8 @@ public class ServerScanManager {
     }
 
     private void deleteJob(int id){
-        jobs.set(id, jobs.get(jobs.size() - 1));
-        jobs.remove(jobs.size() - 1);
+        jobs.set(id, jobs.getLast());
+        jobs.removeLast();
     }
 
     public void tick() {

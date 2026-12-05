@@ -18,6 +18,7 @@ import ru.obabok.client.render.RenderUtil;
 import ru.obabok.client.util.WhitelistManager;
 import ru.obabok.common.BlockMatcher;
 import ru.obabok.common.model.Whitelist;
+import ru.obabok.common.model.WhitelistException;
 
 import java.util.HashSet;
 import java.util.Iterator;
@@ -212,10 +213,22 @@ public class Scan {
         while (iterator.hasNext()) {
             BlockPos blockPos = iterator.next();
             if (blockPos.getX() >> 4 == chunkPos.x() && blockPos.getZ() >> 4 == chunkPos.z()) {
-                if(!BlockMatcher.matches(whitelist, world.getBlockState(blockPos), world, blockPos)){
-                    iterator.remove();
-                    renderDirty = true;
-                    MaterialListScreen.addBlock(world.getBlockState(blockPos).getBlock(), -1);
+                try {
+                    if(!BlockMatcher.matches(whitelist, world.getBlockState(blockPos), world, blockPos)){
+                        iterator.remove();
+                        renderDirty = true;
+                        MaterialListScreen.addBlock(world.getBlockState(blockPos).getBlock(), -1);
+                    }
+                } catch (WhitelistException e){
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.execute(() -> {
+                        if(mc.player != null){
+                            mc.player.sendSystemMessage(Component.literal(e.getMessage()));
+                            mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1, 1);
+                        }
+                    });
+                    stopScan();
+                    return;
                 }
             }
         }
@@ -238,12 +251,24 @@ public class Scan {
     //adds blocks to selected blocks
     public static void processBlock(BlockPos blockPos, BlockState blockState, Level world){
         if (whitelist == null) return;
-
-        if (BlockMatcher.matches(whitelist, blockState, world, blockPos)) {
-            if(selectedBlocks.add(blockPos)){
-                renderDirty = true;
+        try {
+            if (BlockMatcher.matches(whitelist, blockState, world, blockPos)) {
+                if(selectedBlocks.add(blockPos)){
+                    renderDirty = true;
+                }
+                MaterialListScreen.addBlock(blockState.getBlock(), 1);
             }
-            MaterialListScreen.addBlock(blockState.getBlock(), 1);
+        } catch (WhitelistException e) {
+            Minecraft mc = Minecraft.getInstance();
+            mc.execute(() -> {
+                if(mc.player != null){
+                    mc.player.sendSystemMessage(Component.literal(e.getMessage()));
+                    mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1, 1);
+                }
+            });
+            stopScan();
         }
+
+        //checkFinished();
     }
 }

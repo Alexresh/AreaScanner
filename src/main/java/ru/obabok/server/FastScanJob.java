@@ -24,6 +24,7 @@ import ru.obabok.common.References;
 import ru.obabok.common.model.BlockArea;
 import ru.obabok.common.model.JobInfo;
 import ru.obabok.common.model.Whitelist;
+import ru.obabok.common.model.WhitelistException;
 import ru.obabok.common.network.s2c.ScanChunkSummaryPayload;
 import ru.obabok.common.network.s2c.ScanDeltaPayload;
 import ru.obabok.common.network.s2c.ScanFullCompletedPayload;
@@ -198,14 +199,20 @@ public class FastScanJob {
             }
             long pos = readyChunks.dequeueLong();
             ChunkPos chunkPos = ChunkPos.unpack(pos);
-            ChunkAccess chunk = world.getChunk(chunkPos.x(), chunkPos.z(), ChunkStatus.EMPTY, true);
+            ChunkAccess chunk;
+            try {
+                chunk = world.getChunk(chunkPos.x(), chunkPos.z(), ChunkStatus.EMPTY, true);
+            } catch (IllegalStateException e) {
+                owner.sendSystemMessage(Component.literal(References.MOD_ID + " chunk " + ChunkPos.unpack(pos) + " throws exception " + e.getMessage()));
+                stop("Chunk " + ChunkPos.unpack(pos) + " throws exception " + e.getMessage(), true);
+                return;
+            }
             if (!(chunk instanceof ProtoChunk worldChunk)) {
                 owner.sendSystemMessage(Component.literal(References.MOD_ID + " chunk " + ChunkPos.unpack(pos) + " is not world chunk! Cancelling"));
                 stop("Chunk " + ChunkPos.unpack(pos) + " is not world chunk! Cancelling", true);
                 return;
             }
             scanChunk(worldChunk, chunkPos, deltaBuffer);
-
             for (int i = 0; i < deltaBuffer.size(); i++) {
                 pendingDeltaTypes.enqueue(1);
                 pendingDeltaPos.enqueue(deltaBuffer.getLong(i));
@@ -214,6 +221,7 @@ public class FastScanJob {
 
             if(selectedBlocks.size() > ServerScanConfig.getMaxSelectedBlocks()){
                 stop("too many selected blocks", true);
+                return;
             }
 
             processedChunks++;
@@ -230,6 +238,7 @@ public class FastScanJob {
             deltaBuffer.add(pendingDeltaPos.dequeueLong());
 
             while (!pendingDeltaTypes.isEmpty() && deltaBuffer.size() < ServerScanConfig.getMaxDeltaPositionsPerPacket()) {
+
                 int nextType = pendingDeltaTypes.firstInt();
                 if (nextType != currentType) break;
 
@@ -247,8 +256,8 @@ public class FastScanJob {
 
     private void updateChunkProcess(){
         for (int i = 0; i < subscribers.size(); i++) {
-            if(subscribers.get(i).level().dimension().identifier() != world.dimension().identifier()){
-                ServerPlayNetworking.send(subscribers.get(i), new ScanFullCompletedPayload(jobId, "Wrong world", false));
+            if(!subscribers.get(i).level().dimension().identifier().equals(world.dimension().identifier())){
+                ServerPlayNetworking.send(subscribers.get(i), new ScanFullCompletedPayload(jobId, "Wrong world. Server world: " + world.dimension().identifier() + " client world: " + subscribers.get(i).level().dimension().identifier(), false));
                 unsubscribe(subscribers.get(i));
                 return;
             }
@@ -298,11 +307,16 @@ public class FastScanJob {
                         if (selectedBlocks.contains(p)) continue;
 
                         BlockState state = chunk.getBlockState(pos);
-                        if (BlockMatcher.matches(whitelist, state, world, pos)) {
-                            if (selectedBlocks.add(p)) {
-                                output.add(p);
-                                materialList.addTo(state.getBlock(), 1);
+                        try {
+                            if (BlockMatcher.matches(whitelist, state, world, pos)) {
+                                if (selectedBlocks.add(p)) {
+                                    output.add(p);
+                                    materialList.addTo(state.getBlock(), 1);
+                                }
                             }
+                        } catch (WhitelistException e){
+                            stop("Whitelist error: " + e.getMessage(), true);
+                            return;
                         }
                     }
                 }
@@ -369,22 +383,26 @@ public class FastScanJob {
         if (!isInRange(pos)) return;
         if (!scanCompleted && !scannedChunks.contains(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4))) return;
 
-        boolean oldMatch = BlockMatcher.matches(whitelist, oldState, world, pos);
-        boolean newMatch = BlockMatcher.matches(whitelist, newState, world, pos);
-        if (oldMatch == newMatch) return;
-        queueDelta(pos, newMatch, oldState, newState);
+        try {
+            boolean oldMatch = BlockMatcher.matches(whitelist, oldState, world, pos);
+            boolean newMatch = BlockMatcher.matches(whitelist, newState, world, pos);
+            if (oldMatch == newMatch) return;
+            queueDelta(pos, newMatch, oldState, newState);
+        } catch (WhitelistException e) {
+            stop("Whitelist error: " + e.getMessage(), true);
+        }
     }
 
     private void queueDelta(BlockPos pos, boolean add, BlockState oldState, BlockState newState) {
         long posLong = pos.asLong();
         if (add) {
-            if(!selectedBlocks.add(posLong)) return;
+            if (!selectedBlocks.add(posLong)) return;
             materialList.addTo(newState.getBlock(), 1);
         } else {
-            if(!selectedBlocks.remove(posLong)) return;
+            if (!selectedBlocks.remove(posLong)) return;
             materialList.addTo(oldState.getBlock(), -1);
         }
-
+        //1 or 0 and coordinates
         pendingDeltaTypes.enqueue(add ? 1 : 0);
         pendingDeltaPos.enqueue(posLong);
     }

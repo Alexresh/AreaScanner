@@ -8,6 +8,7 @@ import net.minecraft.core.BlockBox;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import ru.obabok.common.NetworkPackets;
 import ru.obabok.common.References;
 import ru.obabok.common.model.BlockArea;
@@ -16,7 +17,11 @@ import ru.obabok.common.model.Whitelist;
 import ru.obabok.common.network.c2s.*;
 import ru.obabok.common.network.s2c.*;
 import ru.obabok.common.serializers.WhitelistCodec;
+import ru.obabok.server.ServerScanConfig;
 import ru.obabok.server.ServerScanManager;
+
+import java.util.Map;
+import java.util.Objects;
 
 
 public class ServerNetwork {
@@ -80,48 +85,82 @@ public class ServerNetwork {
 
         ServerPlayNetworking.registerGlobalReceiver(MaterialListRequestPayload.ID, (payload, context) -> {
             ServerPlayer player = context.player();
-            ServerScanManager.getInstance().getMaterialList(payload.jobId());
-            ServerPlayNetworking.send(player, new MaterialListResponsePayload(payload.jobId(), ServerScanManager.getInstance().getMaterialList(payload.jobId())));
+            Map<Block, Integer> list = ServerScanManager.getInstance().getMaterialList(payload.jobId());
+            ServerPlayNetworking.send(player, new MaterialListResponsePayload(payload.jobId(), Objects.requireNonNullElseGet(list, Map::of)));
         });
     }
 
     private static void handleStart(ServerPlayer player, ScanStartPayload payload) {
         Whitelist whitelist = WhitelistCodec.fromJson(payload.whitelistJson());
         if (whitelist == null) {
-            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Whitelist not found"));
+            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Whitelist is empty or too big (/scanset maxWhitelistLength)"));
             return;
         }
         BlockArea range = payload.range();
-        long totalChunks = getTotalChunks(range);
-        if (totalChunks <= 0) {
+        if (range.size() > ServerScanConfig.getMaxAreasPerScan()) {
+            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Too many areas. /scanset maxAreasPerScan x"));
+            return;
+        }
+        long totalChunks = getTotalChunks(range, ServerScanConfig.getMaxRange());
+        if (totalChunks == 0) {
             ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Invalid area"));
+            return;
+        } else if (totalChunks < 0) {
+            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Too large. /scanset maxRange x (in blocks)"));
             return;
         }
 
-        if (payload.shareName() != null && !payload.shareName().isEmpty() && payload.whitelistName() != null) {
-            ServerScanManager.getInstance().startJob(player, payload.jobId(), range, payload.whitelistName(), whitelist, payload.shareName());
-        }else{
-            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Share name is empty"));
+        if (!payload.shareName().isEmpty() && !payload.whitelistName().isEmpty()) {
+            String start = ServerScanManager.getInstance().startJob(player, payload.jobId(), range, payload.whitelistName(), whitelist, payload.shareName());
+            if(!start.isEmpty()) {
+                ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), start));
+                return;
+            }
+        } else {
+            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Share name / whitelist name is empty"));
+            return;
         }
         ServerPlayNetworking.send(player, new ScanAcceptedPayload(payload.jobId(), totalChunks));
     }
 
-    private static long getTotalChunks(BlockArea area) {
+    private static long getTotalChunks(BlockArea area, int maxRange) {
         if (area == null || area.getBoxes().isEmpty()) return 0;
 
+        long maxSummaryChunks = ((long) maxRange / 16 + 1) * ((long) maxRange / 16 + 1);
         LongOpenHashSet uniqueChunks = new LongOpenHashSet();
         for (int i = 0; i < area.size(); i++) {
-            int startX = area.getArea(i).min().getX() >> 4;
-            int startZ = area.getArea(i).min().getZ() >> 4;
-            int endX = area.getArea(i).max().getX() >> 4;
-            int endZ = area.getArea(i).max().getZ() >> 4;
+            int startX = area.getArea(i).min().getX();
+            int startZ = area.getArea(i).min().getZ();
+            int endX = area.getArea(i).max().getX();
+            int endZ = area.getArea(i).max().getZ();
 
-            for (int cx = startX; cx <= endX; cx++) {
-                for (int cz = startZ; cz <= endZ; cz++) {
+            long diffX = (long) endX - startX;
+            long diffZ = (long) endZ - startZ;
+            if (diffX > maxRange || diffZ > maxRange) {
+                return -1; //limit for each area
+            }
+
+            int startChunkX = startX >> 4;
+            int startChunkZ = startZ >> 4;
+            int endChunkX = endX >> 4;
+            int endChunkZ = endZ >> 4;
+
+            long chunkSpanX = (long) endChunkX - startChunkX + 1;
+            long chunkSpanZ = (long) endChunkZ - startChunkZ + 1;
+            if (chunkSpanX <= 0 || chunkSpanZ <= 0) {
+                return -1; // invalid coordinates
+            }
+
+            for (int cx = startChunkX; cx <= endChunkX; cx++) {
+                for (int cz = startChunkZ; cz <= endChunkZ; cz++) {
                     uniqueChunks.add(ChunkPos.pack(cx, cz));
                 }
             }
+            if (uniqueChunks.size() > maxSummaryChunks) {
+                return -1; // too large summary
+            }
         }
+
         return uniqueChunks.size();
     }
 }
