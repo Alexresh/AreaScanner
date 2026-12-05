@@ -1,12 +1,14 @@
 package ru.obabok.client.gui.screens;
 
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.CommonColors;
@@ -33,7 +35,7 @@ public class WhitelistEditorScreen extends ScreenPlus {
     private static final int BLOCKS_PER_PAGE = 10;
 
     private final String filename;
-    private final WhitelistItem createdWhitelistItem = new WhitelistItem(null, null, null, null);
+    private final WhitelistItem createdWhitelistItem = new WhitelistItem(null, null, null, null, null, null);
     private final List<String> waterloggedValues = List.of("true", "false");
     private final List<String> pistonBehaviorValues = Arrays.stream(Scan.PistonBehavior.values()).map(Enum::toString).toList();
     private final List<String> BLOCK_IDS = BuiltInRegistries.BLOCK.keySet()
@@ -45,9 +47,20 @@ public class WhitelistEditorScreen extends ScreenPlus {
             }))
             .toList();
 
+    private final List<String> BIOME_IDS = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME).keySet()
+            .stream()
+            .map(ResourceLocation::toString)
+            .sorted(Comparator.comparing(id -> {
+                int colon = id.indexOf(':');
+                return colon >= 0 ? id.substring(colon + 1) : id;
+            }))
+            .toList();
+
     private SuggestionListWidget blockSuggestions;
+    private SuggestionListWidget biomeSuggestions;
     private Button addToWhitelistBtn;
     private EditBox blockInput;
+    private EditBox biomeInput;
     private MultiLineTextWidget outputWhitelistTextWidget;
 
     private ToggelableWidgedDropDownList<String> waterloggedWidget;
@@ -55,11 +68,14 @@ public class WhitelistEditorScreen extends ScreenPlus {
     private ToggelableWidgedDropDownList<String> blastResistanceComparisonOperatorsWidget;
     private ToggelableWidgedDropDownList<String> blockEqualsOperatorsWidget;
     private ToggelableWidgedDropDownList<String> pistonEqualsOperatorsWidget;
+    private ToggelableWidgedDropDownList<String> lightLevelComparisonOperatorWidget;
+    private ToggelableWidgedDropDownList<String> biomeEqualsOperatorsWidget;
     private EditBox blastResistanceValue;
+    private EditBox lightLevelWidget;
 
 
+    private int outlineHeight;
     List<WhitelistItem> pageBlocks;
-    private int rowHeight = 60;
 
     protected WhitelistEditorScreen(Screen parent, String filename, int page) {
         super(Component.literal("WhitelistEditorScreen"));
@@ -98,6 +114,7 @@ public class WhitelistEditorScreen extends ScreenPlus {
 
         int listWidth = 220;
 
+        int rowHeight = 60;
         y += rowHeight;
         //waterlogged
         addRenderableWidget(new StringWidget(30, y, 70, 20, Component.literal("Waterlogged"), font));
@@ -127,7 +144,33 @@ public class WhitelistEditorScreen extends ScreenPlus {
         });
         addRenderableWidget(blastResistanceValue);
 
+        y += rowHeight;
+        //light level
+        addRenderableWidget(new StringWidget(30, y, 120, 20, Component.literal("Light level"), font));
+        lightLevelComparisonOperatorWidget = new ToggelableWidgedDropDownList<>(130, y, 50, 20, 100, 4, BlockMatcher.COMPARISON_OPERATORS);
+        lightLevelComparisonOperatorWidget.setZLevel(100);
+        addWidget(lightLevelComparisonOperatorWidget);
+        lightLevelWidget = new EditBox(font, 190, y, 30, 20, Component.empty());
+        lightLevelWidget.setResponder(s -> {
+
+        });
+        addRenderableWidget(lightLevelWidget);
+
+        y += rowHeight;
+        //biome
+        addRenderableWidget(new StringWidget(30, y, 60, 20, Component.literal("Biome"), font));
+        biomeEqualsOperatorsWidget = new ToggelableWidgedDropDownList<>(90, y, 30, 20, 60, 2, BlockMatcher.EQUALS_OPERATORS);
+        biomeEqualsOperatorsWidget.setZLevel(100);
+        biomeEqualsOperatorsWidget.setSelectedEntry("=");
+        addWidget(biomeEqualsOperatorsWidget);
+
+        biomeInput = new EditBox(font, 130, y, 130, 20, Component.empty());
+        biomeInput.setMaxLength(256);
+        biomeInput.setResponder(this::onBiomeTextChanged);
+        addRenderableWidget(biomeInput);
+
         y += 30;
+        //finish
         addToWhitelistBtn = Button.builder(Component.literal("Add to whitelist"), btn -> {
             if(validateCreatedWhitelistItem()){
                 current_whitelist.add(createdWhitelistItem);
@@ -138,10 +181,13 @@ public class WhitelistEditorScreen extends ScreenPlus {
         addRenderableWidget(addToWhitelistBtn);
 
         y += 30;
+        //output string
         outputWhitelistTextWidget = new MultiLineTextWidget(30, y, Component.literal("[]"), minecraft.font);
         addRenderableWidget(outputWhitelistTextWidget);
+        outlineHeight = y + outputWhitelistTextWidget.getHeight() - 20;
 
         y = 30;
+        //conditions
         int i = 0;
         for (WhitelistItem item : pageBlocks) {
             i++;
@@ -154,15 +200,27 @@ public class WhitelistEditorScreen extends ScreenPlus {
             String builder = (item.block == null ? "-" : item.block + " AND") + System.lineSeparator() +
                     (item.waterlogged == null ? "-" : "Waterlogged: " + item.waterlogged + " AND") + System.lineSeparator() +
                     (item.pistonBehavior == null ? "-" : "Piston behavior: " + item.pistonBehavior + " AND") + System.lineSeparator() +
-                    (item.blastResistance == null ? "-" : "Blast resistance: " + item.blastResistance);
+                    (item.blastResistance == null ? "-" : "Blast resistance: " + item.blastResistance + " AND") + System.lineSeparator() +
+                    (item.lightLevel == null ? "-" : "Light level: " + item.lightLevel + " AND") +System.lineSeparator() +
+                    (item.biome == null ? "-" : "Biome: " + item.biome);
             widget.setTooltip(Tooltip.create(Component.literal(builder)));
             addRenderableWidget(widget);
             y += 23;
         }
+
+        //block suggestions
         blockSuggestions = addWidget(new SuggestionListWidget(
                 blockInput,
                 blockInput.getX(),
                 blockInput.getY() + blockInput.getHeight() + 1,
+                listWidth
+        ));
+
+        //biome suggestions
+        biomeSuggestions = addWidget(new SuggestionListWidget(
+                biomeInput,
+                biomeInput.getX(),
+                biomeInput.getY() + biomeInput.getHeight() + 1,
                 listWidth
         ));
 
@@ -186,8 +244,8 @@ public class WhitelistEditorScreen extends ScreenPlus {
         addRenderableWidget(nextBtn);
 
 
-        //presets
         y += 50;
+        //presets
 
         //text
         addRenderableWidget(new StringWidget(280, y, 100, 20, Component.literal("Presets"), font));
@@ -217,16 +275,16 @@ public class WhitelistEditorScreen extends ScreenPlus {
     private @NotNull ToggelableWidgedDropDownList<Whitelist> getPresets() {
         List<Whitelist> list = new ArrayList<>();
         Whitelist worldEater = new Whitelist(new ArrayList<>(){{
-            add(new WhitelistItem(null, null, ">9", "≠DESTROY"));
+            add(new WhitelistItem(null, null, ">9", "≠DESTROY", null, null));
         }}, "World eater");
         Whitelist fluidsAndWaterlogged = new Whitelist(new ArrayList<>(){{
-            add(new WhitelistItem("=" + BuiltInRegistries.BLOCK.getKey(Blocks.WATER), null, null, null));
-            add(new WhitelistItem("=" + BuiltInRegistries.BLOCK.getKey(Blocks.LAVA), null, null, null));
-            add(new WhitelistItem(null, "true", null, null));
+            add(new WhitelistItem("=" + BuiltInRegistries.BLOCK.getKey(Blocks.WATER), null, null, null, null, null));
+            add(new WhitelistItem("=" + BuiltInRegistries.BLOCK.getKey(Blocks.LAVA), null, null, null, null, null));
+            add(new WhitelistItem(null, "true", null, null, null, null));
         }}, "Fluids and Waterlogged");
         Whitelist quarry = new Whitelist(new ArrayList<>(){{
-            add(new WhitelistItem(null, null, null, "=IMMOVABLE"));
-            add(new WhitelistItem(null, null, ">9", "≠DESTROY"));
+            add(new WhitelistItem(null, null, null, "=IMMOVABLE", null, null));
+            add(new WhitelistItem(null, null, ">9", "≠DESTROY", null, null));
             //glazed terracota doesn't exist, it can't hurt you
         }}, "Quarry");
 
@@ -237,12 +295,18 @@ public class WhitelistEditorScreen extends ScreenPlus {
     }
 
     private boolean validateCreatedWhitelistItem(){
-        return createdWhitelistItem.block != null || createdWhitelistItem.waterlogged != null || createdWhitelistItem.pistonBehavior != null || createdWhitelistItem.blastResistance != null;
+        return createdWhitelistItem.block != null
+                || createdWhitelistItem.waterlogged != null
+                || createdWhitelistItem.pistonBehavior != null
+                || createdWhitelistItem.blastResistance != null
+                || createdWhitelistItem.lightLevel != null
+                || createdWhitelistItem.biome != null;
     }
 
 
     @Override
     public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
+        //block
         try {
             if(blockEqualsOperatorsWidget.getSelectedEntry() != null && !blockInput.getValue().isEmpty() && BuiltInRegistries.BLOCK.containsKey(ResourceLocation.parse(blockInput.getValue()))){
                 createdWhitelistItem.block = blockEqualsOperatorsWidget.getSelectedEntry() + BuiltInRegistries.BLOCK.getKey(BuiltInRegistries.BLOCK.getValue(ResourceLocation.parse(blockInput.getValue())));
@@ -258,29 +322,35 @@ public class WhitelistEditorScreen extends ScreenPlus {
             createdWhitelistItem.pistonBehavior = pistonEqualsOperatorsWidget.getSelectedEntry() + pistonBehaviorWidget.getSelectedEntry();
         }else createdWhitelistItem.pistonBehavior = null;
 
-        //blast resistance
+        //blastResistance
         if(blastResistanceComparisonOperatorsWidget.getSelectedEntry() != null && !blastResistanceValue.getValue().isEmpty()){
             createdWhitelistItem.blastResistance = blastResistanceComparisonOperatorsWidget.getSelectedEntry() + blastResistanceValue.getValue();
         }else createdWhitelistItem.blastResistance = null;
 
+        //lightLevel
+        if(lightLevelComparisonOperatorWidget.getSelectedEntry() != null && !lightLevelWidget.getValue().isEmpty()){
+            createdWhitelistItem.lightLevel = lightLevelComparisonOperatorWidget.getSelectedEntry() + lightLevelWidget.getValue();
+        }else createdWhitelistItem.lightLevel = null;
+
+        //biome
+        try {
+            String biome = parseBiome(biomeInput.getValue());
+            if(biomeEqualsOperatorsWidget.getSelectedEntry() != null && biome != null){
+                createdWhitelistItem.biome = biomeEqualsOperatorsWidget.getSelectedEntry() + biome;
+            }else createdWhitelistItem.biome = null;
+        }catch (Exception ignored){}
+
         this.outputWhitelistTextWidget.setMessage(Component.literal(createdWhitelistItem.toString()));
 
-
-        int whitelistEditOutlineHeight = blockEqualsOperatorsWidget.getHeight() +
-                waterloggedWidget.getHeight() +
-                pistonBehaviorWidget.getHeight() +
-                addToWhitelistBtn.getHeight() +
-                blastResistanceComparisonOperatorsWidget.getHeight() +
-                outputWhitelistTextWidget.getHeight() + rowHeight * 2 + 40;
-
         //borders
-        context.submitOutline(20,20, 245, whitelistEditOutlineHeight, CommonColors.LIGHT_GRAY);
+        context.submitOutline(20,20, 245, outlineHeight + outputWhitelistTextWidget.getHeight(), CommonColors.LIGHT_GRAY);
         context.submitOutline(275,20, 150, pageBlocks.size() * 23 + 118, CommonColors.LIGHT_GRAY);
 
         addToWhitelistBtn.active = validateCreatedWhitelistItem();
         //context.text(font, Component.literal(createdWhitelistItem.toString()), 30,240, CommonColors.WHITE, true);
         super.render(context, mouseX, mouseY, delta);
         blockSuggestions.render(context, mouseX, mouseY, delta);
+        biomeSuggestions.render(context, mouseX, mouseY, delta);
     }
 
     @Override
@@ -296,7 +366,7 @@ public class WhitelistEditorScreen extends ScreenPlus {
                 return true;
             }
 
-            if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER  || event.key() == GLFW.GLFW_KEY_TAB) {
+            if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER || event.key() == GLFW.GLFW_KEY_TAB) {
                 if (blockSuggestions.confirmSelected()) {
                     return true;
                 }
@@ -304,6 +374,29 @@ public class WhitelistEditorScreen extends ScreenPlus {
 
             if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
                 blockSuggestions.hide();
+                return true;
+            }
+        }
+
+        if (biomeSuggestions != null && biomeSuggestions.visible) {
+            if (event.key() == GLFW.GLFW_KEY_DOWN) {
+                biomeSuggestions.selectRelative(1);
+                return true;
+            }
+
+            if (event.key() == GLFW.GLFW_KEY_UP) {
+                biomeSuggestions.selectRelative(-1);
+                return true;
+            }
+
+            if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER || event.key() == GLFW.GLFW_KEY_TAB) {
+                if (biomeSuggestions.confirmSelected()) {
+                    return true;
+                }
+            }
+
+            if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+                biomeSuggestions.hide();
                 return true;
             }
         }
@@ -324,11 +417,24 @@ public class WhitelistEditorScreen extends ScreenPlus {
                 return true;
             }
         }
+
+        if (biomeSuggestions != null && biomeSuggestions.visible) {
+            if (verticalAmount > 0) {
+                biomeSuggestions.selectRelative(-1);
+                return true;
+            }
+
+            if (verticalAmount < 0) {
+                biomeSuggestions.selectRelative(1);
+                return true;
+            }
+        }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        //block
         if (blockSuggestions != null && blockSuggestions.visible && blockSuggestions.isMouseOver(event.x(), event.y())) {
             blockSuggestions.mouseClicked(event, doubleClick);
 
@@ -337,8 +443,17 @@ public class WhitelistEditorScreen extends ScreenPlus {
             return true;
         }
 
-        boolean result = super.mouseClicked(event, doubleClick);
+        //biome
+        if (biomeSuggestions != null && biomeSuggestions.visible && biomeSuggestions.isMouseOver(event.x(), event.y())) {
+            biomeSuggestions.mouseClicked(event, doubleClick);
 
+            this.setFocused(biomeInput);
+            biomeInput.setFocused(true);
+            return true;
+        }
+
+        boolean result = super.mouseClicked(event, doubleClick);
+        //block
         //close when clicked elsewhere
         if (blockSuggestions != null && blockSuggestions.visible
                 && !blockSuggestions.isMouseOver(event.x(), event.y())
@@ -351,6 +466,21 @@ public class WhitelistEditorScreen extends ScreenPlus {
                 && blockInput.isMouseOver(event.x(), event.y())
                 && !blockInput.getValue().isEmpty()) {
             onBlockTextChanged(blockInput.getValue());
+        }
+
+        //biome
+        //close when clicked elsewhere
+        if (biomeSuggestions != null && biomeSuggestions.visible
+                && !biomeSuggestions.isMouseOver(event.x(), event.y())
+                && !biomeInput.isMouseOver(event.x(), event.y())) {
+            biomeSuggestions.hide();
+        }
+
+        //show tooltip if clicked
+        if (biomeInput.isFocused()
+                && biomeInput.isMouseOver(event.x(), event.y())
+                && !biomeInput.getValue().isEmpty()) {
+            onBiomeTextChanged(biomeInput.getValue());
         }
 
         return result;
@@ -382,6 +512,32 @@ public class WhitelistEditorScreen extends ScreenPlus {
         blockSuggestions.setSuggestions(matches);
     }
 
+    private void onBiomeTextChanged(String text) {
+        if (biomeSuggestions == null) {
+            return;
+        }
+
+        String biome = parseBiome(text);
+        createdWhitelistItem.biome = biome;
+        biomeInput.setTextColor(biome != null ? 0xFF55FF55 : 0xFFFFFFFF);
+
+        String query = normalize(text);
+
+        if (query.isEmpty()) {
+            biomeSuggestions.setSuggestions(List.of());
+            return;
+        }
+
+
+        List<String> matches = BIOME_IDS.stream()
+                .filter(id -> id.contains(query))
+                .sorted(Comparator.comparingInt((String id) -> suggestionScore(id, query))
+                        .thenComparing(WhitelistEditorScreen::pathOf))
+                .toList();
+
+        biomeSuggestions.setSuggestions(matches);
+    }
+
     private static String normalize(String s) {
         if (s == null) {
             return "";
@@ -389,6 +545,7 @@ public class WhitelistEditorScreen extends ScreenPlus {
 
         return s.trim().toLowerCase(Locale.ROOT).replace(' ', '_');
     }
+
     @Nullable
     private String parseBlock(String raw) {
         String normalized = normalize(raw);
@@ -405,6 +562,27 @@ public class WhitelistEditorScreen extends ScreenPlus {
 
         if (id != null && BuiltInRegistries.BLOCK.containsKey(id)) {
             return BuiltInRegistries.BLOCK.getValue(id).toString();
+        }
+
+        return null;
+    }
+
+    @Nullable
+    private String parseBiome(String raw) {
+        String normalized = normalize(raw);
+
+        if (normalized.isEmpty()) {
+            return null;
+        }
+
+        ResourceLocation id = tryParseId(normalized);
+
+        if (id == null && !normalized.contains(":")) {
+            id = tryParseId("minecraft:" + normalized);
+        }
+
+        if (id != null && BIOME_IDS.contains(id.toString())) {
+            return id.toString();
         }
 
         return null;

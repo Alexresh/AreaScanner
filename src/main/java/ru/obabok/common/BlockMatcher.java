@@ -4,16 +4,20 @@ package ru.obabok.common;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import ru.obabok.common.model.Whitelist;
+import ru.obabok.common.model.WhitelistException;
 import ru.obabok.common.model.WhitelistItem;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static net.minecraft.world.level.block.piston.PistonBaseBlock.EXTENDED;
@@ -27,141 +31,174 @@ public class BlockMatcher {
         IMMOVABLE,
         DESTROY
     }
+    private record Parsed(String operator, String value) {}
 
-    public static boolean matches(Whitelist whitelist, BlockState blockState, Level world, BlockPos pos) {
+    public static boolean matches(Whitelist whitelist, BlockState blockState, Level world, BlockPos pos) throws WhitelistException {
         if (whitelist == null || whitelist.whitelist == null) return false;
-        boolean meet = false;
-        for (WhitelistItem whitelistItem : whitelist.whitelist) {
-            boolean insideMeet = true;
-            if (whitelistItem.block != null){
-                String input = whitelistItem.block.trim();
-                String operator = null;
-                String block = null;
-                for (String op : EQUALS_OPERATORS) {
-                    if (input.startsWith(op)) {
-                        operator = op;
-                        block = input.substring(op.length()).trim();
-                        break;
-                    }
-                }
-                //try to fix old whitelist
-                if(operator == null){
-                    operator = "=";
-                    block = input;
-                }
-
-                if (block.isEmpty()) {
-                    References.LOGGER.warn("invalid block format: {}", whitelistItem.block);
-                    insideMeet = false;
-                }
-                try {
-                    if(!block.isEmpty() && BuiltInRegistries.BLOCK.containsKey(ResourceLocation.parse(block))){
-                        Block whitelistBlock = BuiltInRegistries.BLOCK.getValue(ResourceLocation.parse(block));
-                        Block actual = blockState.getBlock();
-                        boolean matches = switch (operator) {
-                            case "=" -> whitelistBlock == actual;
-                            case "≠" -> whitelistBlock != actual;
-                            default -> false;
-                        };
-                        if (!matches) {
-                            insideMeet = false;
-                        }
-                    }
-                } catch (Exception e) {
-                    References.LOGGER.error("Block is corrupted");
-                    insideMeet = false;
-                }
+        for (int i = 0; i < whitelist.whitelist.size(); i++) {
+            WhitelistItem item = whitelist.whitelist.get(i);
+            if(item == null) throw new WhitelistException("Whitelist item is null");
+            if (matchesItem(whitelist.whitelist.get(i), blockState, world, pos)) {
+                return true;
             }
-            /*&& whitelistItem.block != blockState.getBlock()) {
-                insideMeet = false;
-            }*/
-
-            if (whitelistItem.waterlogged != null) {
-                if(blockState.hasProperty(BlockStateProperties.WATERLOGGED)){
-                    boolean waterlogged = blockState.getValue(BlockStateProperties.WATERLOGGED);
-                    if (Boolean.parseBoolean(whitelistItem.waterlogged) != waterlogged) {
-                        insideMeet = false;
-                    }
-                }else{
-                    insideMeet = false;
-                }
-            }
-
-            if (whitelistItem.blastResistance != null) {
-                Optional<Float> resistanceOpt = getBlastResistance(blockState, blockState.getFluidState());
-                if (resistanceOpt.isPresent()) {
-                    String input = whitelistItem.blastResistance.trim();
-                    String operator = null;
-                    String numberPart = null;
-                    for (String op : COMPARISON_OPERATORS) {
-                        if (input.startsWith(op)) {
-                            operator = op;
-                            numberPart = input.substring(op.length()).trim();
-                            break;
-                        }
-                    }
-                    if (operator == null || numberPart.isEmpty()) {
-                        References.LOGGER.warn("invalid blastResistance format: {}", whitelistItem.blastResistance);
-                        return false;
-                    }
-                    if (!isParsableToFloat(numberPart)) {
-                        References.LOGGER.warn("invalid number in blastResistance: {}", numberPart);
-                        return false;
-                    }
-                    float threshold = Float.parseFloat(numberPart);
-
-                    float actualResistance = resistanceOpt.get();
-                    boolean matches = switch (operator) {
-                        case "=" -> actualResistance == threshold;
-                        case "≠" -> actualResistance != threshold;
-                        case ">" -> actualResistance > threshold;
-                        case "<" -> actualResistance < threshold;
-                        case "≥" -> actualResistance >= threshold;
-                        case "≤" -> actualResistance <= threshold;
-                        default -> false;
-                    };
-                    if (!matches) {
-                        insideMeet = false;
-                    }
-                } else {
-                    insideMeet = false;
-                }
-            }
-
-            if (whitelistItem.pistonBehavior != null) {
-                String input = whitelistItem.pistonBehavior.trim();
-                String operator = null;
-                String behaviorPart = null;
-                for (String op : EQUALS_OPERATORS) {
-                    if (input.startsWith(op)) {
-                        operator = op;
-                        behaviorPart = input.substring(op.length()).trim();
-                        break;
-                    }
-                }
-                if (operator == null || behaviorPart.isEmpty()) {
-                    References.LOGGER.warn("invalid pistonBehavior format: {}", whitelistItem.pistonBehavior);
-                    insideMeet = false;
-                }
-                try {
-                    PistonBehavior behavior = PistonBehavior.valueOf(behaviorPart);
-                    PistonBehavior actual = getPistonBehavior(blockState, world, pos);
-                    boolean matches = switch (operator) {
-                        case "=" -> behavior == actual;
-                        case "≠" -> behavior != actual;
-                        default -> false;
-                    };
-                    if (!matches) {
-                        insideMeet = false;
-                    }
-                } catch (Exception e) {
-                    References.LOGGER.error("PistonBehavior is corrupted");
-                    insideMeet = false;
-                }
-            }
-            meet = meet || insideMeet;
         }
-        return meet;
+        return false;
+    }
+
+    private static boolean matchesItem(WhitelistItem item, BlockState state, Level world, BlockPos pos) throws WhitelistException {
+        return matchesBlock(item.block, state)
+                && matchesWaterlogged(item.waterlogged, state)
+                && matchesBlastResistance(item.blastResistance, state)
+                && matchesPistonBehavior(item.pistonBehavior, state, world, pos)
+                && matchesLightLever(item.lightLevel, world, pos)
+                && matchesBiome(item.biome, world, pos);
+    }
+
+    private static boolean matchesBlock(String raw, BlockState state) throws WhitelistException {
+        if (raw == null) return true;
+        Parsed cond = parseCondition(raw, EQUALS_OPERATORS, true);
+        if (cond == null || cond.value().isEmpty()) {
+            throw new WhitelistException("Invalid block format: " + raw);
+        }
+        try {
+            ResourceLocation id = ResourceLocation.parse(cond.value());
+            Optional<Block> expected = BuiltInRegistries.BLOCK.getOptional(id);
+            if (expected.isEmpty()) {
+                throw new WhitelistException("Unknown block id: " + id);
+            }
+            boolean equal = expected.get() == state.getBlock();
+            return switch (cond.operator()) {
+                case "=" -> equal;
+                case "≠" -> !equal;
+                default -> false;
+            };
+        } catch (Exception e) {
+            throw new WhitelistException("Invalid block id: " + cond.value());
+        }
+    }
+    private static boolean matchesWaterlogged(String raw, BlockState state) throws WhitelistException {
+        if (raw == null) return true;
+        String input = raw.trim();
+        if (!input.equalsIgnoreCase("true") && !input.equalsIgnoreCase("false")) {
+            throw new WhitelistException("Invalid waterlogged value (expected true/false): " + raw);
+        }
+        if (!state.hasProperty(BlockStateProperties.WATERLOGGED)) {
+            return false;
+        }
+        return Boolean.parseBoolean(input) == state.getValue(BlockStateProperties.WATERLOGGED);
+    }
+
+    private static boolean matchesBlastResistance(String raw, BlockState state) throws WhitelistException {
+        if (raw == null) return true;
+        Parsed cond = parseCondition(raw, COMPARISON_OPERATORS, false);
+        if (cond == null || cond.value().isEmpty() || !isParsableToFloat(cond.value())) {
+            throw new WhitelistException("Invalid blastResistance format: " + raw);
+        }
+        float threshold = Float.parseFloat(cond.value());
+        if (!Float.isFinite(threshold)) {
+            throw new WhitelistException("Non-finite blastResistance: " + raw);
+        }
+        Optional<Float> resistance = getBlastResistance(state, state.getFluidState());
+        return resistance.filter(aFloat -> compareFloats(aFloat, threshold, cond.operator())).isPresent();
+    }
+
+    private static boolean matchesPistonBehavior(String raw, BlockState state, Level world, BlockPos pos) throws WhitelistException {
+        if (raw == null) return true;
+        Parsed cond = parseCondition(raw, EQUALS_OPERATORS, false);
+        if (cond == null || cond.value().isEmpty()) {
+            throw new WhitelistException("Invalid pistonBehavior format: " + raw);
+        }
+        PistonBehavior expected;
+        try {
+            expected = PistonBehavior.valueOf(cond.value().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new WhitelistException("Unknown pistonBehavior: " + cond.value());
+        }
+        PistonBehavior actual = getPistonBehavior(state, world, pos);
+        return switch (cond.operator()) {
+            case "=" -> expected == actual;
+            case "≠" -> expected != actual;
+            default -> false;
+        };
+    }
+
+    private static boolean matchesLightLever(String raw, Level world, BlockPos pos) throws WhitelistException {
+        if (raw == null) return true;
+        Parsed cond = parseCondition(raw, COMPARISON_OPERATORS, false);
+        if (cond == null || cond.value().isEmpty() || !isParsableToInt(cond.value())) {
+            throw new WhitelistException("Invalid light level format: " + raw);
+        }
+        int threshold = Integer.parseInt(cond.value());
+        int lightLevel = getLightLevel(world, pos);
+        return compareInts(lightLevel, threshold, cond.operator());
+    }
+
+    private static boolean matchesBiome(String raw, Level world, BlockPos pos) throws WhitelistException {
+        if (raw == null) return true;
+
+        Parsed cond = parseCondition(raw, EQUALS_OPERATORS, true);
+        if (cond == null || cond.value().isEmpty()) {
+            throw new WhitelistException("Invalid biome format: " + raw);
+        }
+
+        ResourceLocation expectedId;
+        try {
+            expectedId = ResourceLocation.parse(cond.value());
+        } catch (Exception e) {
+            throw new WhitelistException("Invalid biome: " + cond.value());
+        }
+
+        Optional<ResourceLocation> actualIdOpt = world.getBiome(pos).unwrapKey().map(ResourceKey::location);
+
+        if (actualIdOpt.isEmpty()) {
+            return false;
+        }
+
+        boolean isEqual = actualIdOpt.get().equals(expectedId);
+
+        return switch (cond.operator()) {
+            case "=" -> isEqual;
+            case "≠" -> !isEqual;
+            default -> false;
+        };
+    }
+
+    private static Parsed parseCondition(String raw, List<String> operators, boolean legacyEqualsFallback) {
+        String input = raw.trim();
+        for (String op : operators) {
+            if (input.startsWith(op)) {
+                return new Parsed(op, input.substring(op.length()).trim());
+            }
+        }
+        return legacyEqualsFallback ? new Parsed("=", input) : null;
+    }
+
+    private static boolean compareFloats(float actual, float threshold, String operator) {
+        return switch (operator) {
+            case "=" -> actual == threshold;
+            case "≠" -> actual != threshold;
+            case ">" -> actual > threshold;
+            case "<" -> actual < threshold;
+            case "≥" -> actual >= threshold;
+            case "≤" -> actual <= threshold;
+            default -> false;
+        };
+    }
+
+    private static boolean compareInts(int actual, int threshold, String operator) {
+        return switch (operator) {
+            case "=" -> actual == threshold;
+            case "≠" -> actual != threshold;
+            case ">" -> actual > threshold;
+            case "<" -> actual < threshold;
+            case "≥" -> actual >= threshold;
+            case "≤" -> actual <= threshold;
+            default -> false;
+        };
+    }
+
+    public static int getLightLevel(Level level, BlockPos pos) {
+        return level.getBrightness(LightLayer.BLOCK, pos);
     }
 
     public static Optional<Float> getBlastResistance(BlockState blockState, FluidState fluidState) {
