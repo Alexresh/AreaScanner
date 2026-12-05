@@ -22,33 +22,49 @@ public final class ServerScanConfig {
     public static final Map<String, Integer> VALUES = new HashMap<>();
 
     public static final String[] KEYS = {
-            "budget", "nbt", "chunks", "packets", "deltaPos", "pendingNbt", "maxSelectedBlock", "maxRange", "maxWhitelistLength"
+            "budget",
+            "nbt",
+            "chunks",
+            "packets",
+            "deltaPos",
+            "pendingNbt",
+            "maxSelectedBlock",
+            "maxRange",
+            "maxWhitelistLength",
+            "maxAreasPerScan",
+            "maxScansPerPlayer",
+            "maxScansTotal"
     };
 
-
-    private static final Map<String, Integer> DEFAULTS = Map.of(
-            "budget", 3,
-            "nbt", 20,
-            "chunks", 20,
-            "packets", 20,
-            "deltaPos", 1024,
-            "pendingNbt", 192,
-            "maxSelectedBlock", 10000,
-            "maxRange", 1000,
-            "maxWhitelistLength", 8192
+    private static final Map<String, Integer> DEFAULTS = Map.ofEntries(
+            Map.entry("budget", 3),
+            Map.entry("nbt", 20),
+            Map.entry("chunks", 20),
+            Map.entry("packets", 20),
+            Map.entry("deltaPos", 1024),
+            Map.entry("pendingNbt", 192),
+            Map.entry("maxSelectedBlock", 10000),
+            Map.entry("maxRange", 1000),
+            Map.entry("maxWhitelistLength", 8192),
+            Map.entry("maxAreasPerScan", 100),
+            Map.entry("maxScansPerPlayer", 2),
+            Map.entry("maxScansTotal", 10)
     );
 
     // Ограничения: min, max
-    public static final Map<String, int[]> BOUNDS = Map.of(
-            "budget", new int[]{1, 50},
-            "nbt", new int[]{1, 1024},
-            "chunks", new int[]{1, 1024},
-            "packets", new int[]{1, 1024},
-            "deltaPos", new int[]{1, 8192},
-            "pendingNbt", new int[]{1, 1024},
-            "maxSelectedBlock", new int[]{1, Integer.MAX_VALUE},
-            "maxRange", new int[]{1, Integer.MAX_VALUE},
-            "maxWhitelistLength", new int[]{1, 32767} //max readUtf
+    public static final Map<String, int[]> BOUNDS = Map.ofEntries(
+            Map.entry("budget", new int[]{1, 50}),
+            Map.entry("nbt", new int[]{1, 1024}),
+            Map.entry("chunks", new int[]{1, 1024}),
+            Map.entry("packets", new int[]{1, 1024}),
+            Map.entry("deltaPos", new int[]{1, 8192}),
+            Map.entry("pendingNbt", new int[]{1, 1024}),
+            Map.entry("maxSelectedBlock", new int[]{1, Integer.MAX_VALUE}),
+            Map.entry("maxRange", new int[]{1, Integer.MAX_VALUE}),
+            Map.entry("maxWhitelistLength", new int[]{1, 32767}),
+            Map.entry("maxAreasPerScan", new int[]{1, 1024}),
+            Map.entry("maxScansPerPlayer", new int[]{1, 128}),
+            Map.entry("maxScansTotal", new int[]{1, 256})
     );
 
     static {
@@ -92,6 +108,18 @@ public final class ServerScanConfig {
 
     public static int getMaxWhitelistLength(){
         return VALUES.get("maxWhitelistLength");
+    }
+
+    public static int getMaxAreasPerScan(){
+        return VALUES.get("maxAreasPerScan");
+    }
+
+    public static int getMaxScansPerPlayer(){
+        return VALUES.get("maxScansPerPlayer");
+    }
+
+    public static int getMaxScansTotal(){
+        return VALUES.get("maxScansTotal");
     }
 
     public static void load() {

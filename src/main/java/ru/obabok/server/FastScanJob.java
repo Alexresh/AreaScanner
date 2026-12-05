@@ -199,7 +199,14 @@ public class FastScanJob {
             }
             long pos = readyChunks.dequeueLong();
             ChunkPos chunkPos = ChunkPos.unpack(pos);
-            ChunkAccess chunk = world.getChunk(chunkPos.x(), chunkPos.z(), ChunkStatus.EMPTY, true);
+            ChunkAccess chunk;
+            try {
+                chunk = world.getChunk(chunkPos.x(), chunkPos.z(), ChunkStatus.EMPTY, true);
+            } catch (IllegalStateException e) {
+                owner.sendSystemMessage(Component.literal(References.MOD_ID + " chunk " + ChunkPos.unpack(pos) + " throws exception " + e.getMessage()));
+                stop("Chunk " + ChunkPos.unpack(pos) + " throws exception " + e.getMessage(), true);
+                return;
+            }
             if (!(chunk instanceof ProtoChunk worldChunk)) {
                 owner.sendSystemMessage(Component.literal(References.MOD_ID + " chunk " + ChunkPos.unpack(pos) + " is not world chunk! Cancelling"));
                 stop("Chunk " + ChunkPos.unpack(pos) + " is not world chunk! Cancelling", true);
@@ -214,6 +221,7 @@ public class FastScanJob {
 
             if(selectedBlocks.size() > ServerScanConfig.getMaxSelectedBlocks()){
                 stop("too many selected blocks", true);
+                return;
             }
 
             processedChunks++;
@@ -248,8 +256,8 @@ public class FastScanJob {
 
     private void updateChunkProcess(){
         for (int i = 0; i < subscribers.size(); i++) {
-            if(subscribers.get(i).level().dimension().identifier() != world.dimension().identifier()){
-                ServerPlayNetworking.send(subscribers.get(i), new ScanFullCompletedPayload(jobId, "Wrong world", false));
+            if(!subscribers.get(i).level().dimension().identifier().equals(world.dimension().identifier())){
+                ServerPlayNetworking.send(subscribers.get(i), new ScanFullCompletedPayload(jobId, "Wrong world. Server world: " + world.dimension().identifier() + " client world: " + subscribers.get(i).level().dimension().identifier(), false));
                 unsubscribe(subscribers.get(i));
                 return;
             }

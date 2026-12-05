@@ -34,6 +34,8 @@ public class BlockMatcher {
     public static boolean matches(Whitelist whitelist, BlockState blockState, Level world, BlockPos pos) throws WhitelistException {
         if (whitelist == null || whitelist.whitelist == null) return false;
         for (int i = 0; i < whitelist.whitelist.size(); i++) {
+            WhitelistItem item = whitelist.whitelist.get(i);
+            if(item == null) throw new WhitelistException("Whitelist item is null");
             if (matchesItem(whitelist.whitelist.get(i), blockState, world, pos)) {
                 return true;
             }

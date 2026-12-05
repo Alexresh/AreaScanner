@@ -4,10 +4,10 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.core.BlockBox;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import ru.obabok.common.NetworkPackets;
 import ru.obabok.common.References;
 import ru.obabok.common.model.BlockArea;
@@ -18,6 +18,9 @@ import ru.obabok.common.network.s2c.*;
 import ru.obabok.common.serializers.WhitelistCodec;
 import ru.obabok.server.ServerScanConfig;
 import ru.obabok.server.ServerScanManager;
+
+import java.util.Map;
+import java.util.Objects;
 
 
 public class ServerNetwork {
@@ -81,8 +84,8 @@ public class ServerNetwork {
 
         ServerPlayNetworking.registerGlobalReceiver(MaterialListRequestPayload.ID, (payload, context) -> {
             ServerPlayer player = context.player();
-            ServerScanManager.getInstance().getMaterialList(payload.jobId());
-            ServerPlayNetworking.send(player, new MaterialListResponsePayload(payload.jobId(), ServerScanManager.getInstance().getMaterialList(payload.jobId())));
+            Map<Block, Integer> list = ServerScanManager.getInstance().getMaterialList(payload.jobId());
+            ServerPlayNetworking.send(player, new MaterialListResponsePayload(payload.jobId(), Objects.requireNonNullElseGet(list, Map::of)));
         });
     }
 
@@ -93,6 +96,10 @@ public class ServerNetwork {
             return;
         }
         BlockArea range = payload.range();
+        if (range.size() > ServerScanConfig.getMaxAreasPerScan()) {
+            ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Too many areas. /scanset maxAreasPerScan x"));
+            return;
+        }
         long totalChunks = getTotalChunks(range, ServerScanConfig.getMaxRange());
         if (totalChunks == 0) {
             ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Invalid area"));
@@ -103,8 +110,10 @@ public class ServerNetwork {
         }
 
         if (!payload.shareName().isEmpty() && !payload.whitelistName().isEmpty()) {
-            if(!ServerScanManager.getInstance().startJob(player, payload.jobId(), range, payload.whitelistName(), whitelist, payload.shareName())) {
-                ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Job id is already exist"));
+            String start = ServerScanManager.getInstance().startJob(player, payload.jobId(), range, payload.whitelistName(), whitelist, payload.shareName());
+            if(!start.isEmpty()) {
+                ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), start));
+                return;
             }
         } else {
             ServerPlayNetworking.send(player, new ScanRejectedPayload(payload.jobId(), "Share name / whitelist name is empty"));
@@ -116,6 +125,7 @@ public class ServerNetwork {
     private static long getTotalChunks(BlockArea area, int maxRange) {
         if (area == null || area.getBoxes().isEmpty()) return 0;
 
+        long maxSummaryChunks = ((long) maxRange / 16 + 1) * ((long) maxRange / 16 + 1);
         LongOpenHashSet uniqueChunks = new LongOpenHashSet();
         for (int i = 0; i < area.size(); i++) {
             int startX = area.getArea(i).min().getX();
@@ -123,7 +133,9 @@ public class ServerNetwork {
             int endX = area.getArea(i).max().getX();
             int endZ = area.getArea(i).max().getZ();
 
-            if (endX - startX > maxRange || endZ - startZ > maxRange) {
+            long diffX = (long) endX - startX;
+            long diffZ = (long) endZ - startZ;
+            if (diffX > maxRange || diffZ > maxRange) {
                 return -1; //limit for each area
             }
 
@@ -143,11 +155,11 @@ public class ServerNetwork {
                     uniqueChunks.add(ChunkPos.pack(cx, cz));
                 }
             }
+            if (uniqueChunks.size() > maxSummaryChunks) {
+                return -1; // too large summary
+            }
         }
 
-        if (uniqueChunks.size() > ((long) maxRange / 16 + 1) * ((long) maxRange / 16 + 1)) {
-            return -1; // too large summary
-        }
         return uniqueChunks.size();
     }
 }
