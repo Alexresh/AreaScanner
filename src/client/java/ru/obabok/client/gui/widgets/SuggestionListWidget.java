@@ -58,9 +58,9 @@ public class SuggestionListWidget extends AbstractWidget {
             int entryY = y + 2 + i * lineHeight;
 
             boolean hovered = mouseX >= x &&
-                    mouseX < x + width &&
-                    mouseY >= entryY &&
-                    mouseY < entryY + lineHeight;
+                              mouseX < x + width &&
+                              mouseY >= entryY &&
+                              mouseY < entryY + lineHeight;
 
             if (hovered || index == selected) {
                 graphics.fill(x + 1, entryY, x + width - 1, entryY + lineHeight, hovered ? 0xFF555555 : 0xFF333333);
@@ -72,7 +72,7 @@ public class SuggestionListWidget extends AbstractWidget {
 
     @Override
     public boolean mouseClicked(@NonNull MouseButtonEvent event, boolean doubleClick) {
-        if (!visible || suggestions.isEmpty() || event.button() != 1) {
+        if (!visible || suggestions.isEmpty() || event.button() != 0) {
             return false;
         }
 

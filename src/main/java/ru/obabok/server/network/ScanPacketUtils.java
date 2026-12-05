@@ -1,5 +1,6 @@
 package ru.obabok.server.network;
 
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockBox;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -31,7 +32,13 @@ public class ScanPacketUtils {
     public static BlockArea readBlockArea(RegistryFriendlyByteBuf buf) {
         int count = buf.readInt();
         if (count <= 0) {
-            return new BlockArea(); // Пустой конструктор!
+            return new BlockArea();
+        }
+
+        int maxPossible = buf.readableBytes() / 24;
+
+        if (count > 1024 || count > maxPossible) {
+            throw new DecoderException("Invalid BlockArea size: " + count);
         }
 
         List<BlockBox> boxes = new ArrayList<>(count);
@@ -45,21 +52,5 @@ public class ScanPacketUtils {
             boxes.add(new BlockBox(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)));
         }
         return new BlockArea(boxes);
-    }
-
-    public static void writeBlockPosList(RegistryFriendlyByteBuf buf, List<BlockPos> list) {
-        buf.writeVarInt(list.size());
-        for (BlockPos pos : list) {
-            buf.writeBlockPos(pos);
-        }
-    }
-
-    public static List<BlockPos> readBlockPosList(RegistryFriendlyByteBuf buf) {
-        int size = buf.readVarInt();
-        List<BlockPos> list = new ArrayList<>(size);
-        for (int i = 0; i < size; i++) {
-            list.add(buf.readBlockPos());
-        }
-        return list;
     }
 }

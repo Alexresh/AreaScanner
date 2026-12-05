@@ -3,6 +3,7 @@ package ru.obabok.server.network;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import ru.obabok.common.References;
 import ru.obabok.server.ServerScanConfig;
 
 import java.util.ArrayDeque;
@@ -17,7 +18,11 @@ public class SendQueue {
 
     public static void tick(){
         while (!queue.isEmpty() && sentCount < ServerScanConfig.getMaxPacketsPerTick() && queue.peekFirst() != null) {
-            ServerPlayNetworking.send(queue.peekFirst().player, queue.peekFirst().payload);
+            try {
+                ServerPlayNetworking.send(queue.peekFirst().player, queue.peekFirst().payload);
+            } catch (Exception e) {
+                References.LOGGER.error("[AreaScanner][SendQueue] {}", e.getMessage());
+            }
             queue.pollFirst();
             sentCount++;
         }

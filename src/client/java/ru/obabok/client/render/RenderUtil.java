@@ -482,10 +482,10 @@ public class RenderUtil {
         }
 
         GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
-                RenderSystem.getModelViewMatrix(),
-                COLOR_MODULATOR,
-                MODEL_OFFSET,
-                TEXTURE_MATRIX
+                        RenderSystem.getModelViewMatrix(),
+                        COLOR_MODULATOR,
+                        MODEL_OFFSET,
+                        TEXTURE_MATRIX
         );
         RenderTarget mainTarget = client.gameRenderer.getMinecraft().getMainRenderTarget();
         GpuTextureView colorTexture = mainTarget.getColorTextureView();

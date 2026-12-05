@@ -77,11 +77,13 @@ public class ScanCommand {
                                         .then(argument("whitelist", StringArgumentType.string())
                                                 .suggests(new FileSuggestionProvider())
                                                 .executes(ctx -> {
+                                                    Scan.stopScan();
                                                     addRange(ctx, CBlockPosArgument.getBlockPos(ctx, "from"), CBlockPosArgument.getBlockPos(ctx, "to"));
                                                     return startScan(ctx, StringArgumentType.getString(ctx, "whitelist"), null);
                                                 })
                                                 .then(argument("share_name", StringArgumentType.string())
                                                         .executes(ctx -> {
+                                                            Scan.stopScan();
                                                             addRange(ctx, CBlockPosArgument.getBlockPos(ctx, "from"), CBlockPosArgument.getBlockPos(ctx, "to"));
                                                             return startScan(ctx, StringArgumentType.getString(ctx, "whitelist"), StringArgumentType.getString(ctx, "share_name"));
                                                         })))))

@@ -31,7 +31,7 @@ public class Config implements IConfigHandler {
 
 
         public static final ConfigInteger SELECTED_BLOCKS_MAX_DISTANCE = new ConfigInteger("selectedBlocksMaxDistance", -1).apply(GENERIC_KEY);
-        public static final ConfigColor SELECTED_BLOCKS_COLOR = new ConfigColor("selectedBlocksColor", "#AAD71B1B").apply(GENERIC_KEY);
+        public static final ConfigColor SELECTED_BLOCKS_COLOR = new ConfigColor("selectedBlocksColor", "#30D71B1B").apply(GENERIC_KEY);
 
         public static final ConfigBoolean AREA_EDGE_RENDER = new ConfigBoolean("areaEdgeRender", true).apply(GENERIC_KEY);
         public static final ConfigColor AREA_EDGE_COLOR = new ConfigColor("areaEdgeColor", "#16FFFFFF").apply(GENERIC_KEY);
