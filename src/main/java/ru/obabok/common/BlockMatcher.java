@@ -4,7 +4,9 @@ package ru.obabok.common;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -47,7 +49,9 @@ public class BlockMatcher {
         return matchesBlock(item.block, state)
                 && matchesWaterlogged(item.waterlogged, state)
                 && matchesBlastResistance(item.blastResistance, state)
-                && matchesPistonBehavior(item.pistonBehavior, state, world, pos);
+                && matchesPistonBehavior(item.pistonBehavior, state, world, pos)
+                && matchesLightLever(item.lightLevel, world, pos)
+                && matchesBiome(item.biome, world, pos);
     }
 
     private static boolean matchesBlock(String raw, BlockState state) throws WhitelistException {
@@ -118,6 +122,47 @@ public class BlockMatcher {
         };
     }
 
+    private static boolean matchesLightLever(String raw, Level world, BlockPos pos) throws WhitelistException {
+        if (raw == null) return true;
+        Parsed cond = parseCondition(raw, COMPARISON_OPERATORS, false);
+        if (cond == null || cond.value().isEmpty() || !isParsableToInt(cond.value())) {
+            throw new WhitelistException("Invalid light level format: " + raw);
+        }
+        int threshold = Integer.parseInt(cond.value());
+        int lightLevel = getLightLevel(world, pos);
+        return compareInts(lightLevel, threshold, cond.operator());
+    }
+
+    private static boolean matchesBiome(String raw, Level world, BlockPos pos) throws WhitelistException {
+        if (raw == null) return true;
+
+        Parsed cond = parseCondition(raw, EQUALS_OPERATORS, true);
+        if (cond == null || cond.value().isEmpty()) {
+            throw new WhitelistException("Invalid biome format: " + raw);
+        }
+
+        Identifier expectedId;
+        try {
+            expectedId = Identifier.parse(cond.value());
+        } catch (Exception e) {
+            throw new WhitelistException("Invalid biome: " + cond.value());
+        }
+
+        Optional<Identifier> actualIdOpt = world.getBiome(pos).unwrapKey().map(ResourceKey::identifier);
+
+        if (actualIdOpt.isEmpty()) {
+            return false;
+        }
+
+        boolean isEqual = actualIdOpt.get().equals(expectedId);
+
+        return switch (cond.operator()) {
+            case "=" -> isEqual;
+            case "≠" -> !isEqual;
+            default -> false;
+        };
+    }
+
     private static Parsed parseCondition(String raw, List<String> operators, boolean legacyEqualsFallback) {
         String input = raw.trim();
         for (String op : operators) {
@@ -138,6 +183,22 @@ public class BlockMatcher {
             case "≤" -> actual <= threshold;
             default -> false;
         };
+    }
+
+    private static boolean compareInts(int actual, int threshold, String operator) {
+        return switch (operator) {
+            case "=" -> actual == threshold;
+            case "≠" -> actual != threshold;
+            case ">" -> actual > threshold;
+            case "<" -> actual < threshold;
+            case "≥" -> actual >= threshold;
+            case "≤" -> actual <= threshold;
+            default -> false;
+        };
+    }
+
+    public static int getLightLevel(Level level, BlockPos pos) {
+        return level.getBrightness(LightLayer.BLOCK, pos);
     }
 
     public static Optional<Float> getBlastResistance(BlockState blockState, FluidState fluidState) {
@@ -185,6 +246,16 @@ public class BlockMatcher {
         if (str == null || str.isEmpty()) return false;
         try {
             Float.parseFloat(str);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static boolean isParsableToInt(String str) {
+        if (str == null || str.isEmpty()) return false;
+        try {
+            Integer.parseInt(str);
             return true;
         } catch (NumberFormatException e) {
             return false;

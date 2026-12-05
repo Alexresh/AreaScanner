@@ -221,7 +221,13 @@ public class Scan {
                         MaterialListScreen.addBlock(world.getBlockState(blockPos).getBlock(), -1);
                     }
                 } catch (WhitelistException e){
-                    References.LOGGER.error(e.getMessage());
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.execute(() -> {
+                        if(mc.player != null){
+                            mc.player.sendSystemMessage(Component.literal(e.getMessage()));
+                            mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1, 1);
+                        }
+                    });
                     stopScan();
                     return;
                 }
@@ -254,7 +260,13 @@ public class Scan {
                 MaterialListScreen.addBlock(blockState.getBlock(), 1);
             }
         } catch (WhitelistException e) {
-            References.LOGGER.error(e.getMessage());
+            Minecraft mc = Minecraft.getInstance();
+            mc.execute(() -> {
+                if(mc.player != null){
+                    mc.player.sendSystemMessage(Component.literal(e.getMessage()));
+                    mc.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1, 1);
+                }
+            });
             stopScan();
         }
 

@@ -14,10 +14,12 @@ public class WhitelistItem {
     public String waterlogged;
     public String blastResistance;
     public String pistonBehavior;
+    public String lightLevel;
+    public String biome;
 
     public ArrayList<Neighbor> neighbors;
 
-    public WhitelistItem(@Nullable String _block, @Nullable String _waterlogged, @Nullable String _blastResistance, @Nullable String _pistonBehavior){
+    public WhitelistItem(@Nullable String _block, @Nullable String _waterlogged, @Nullable String _blastResistance, @Nullable String _pistonBehavior, @Nullable String _lightLevel, @Nullable String _biome){
         if(_block != null){
             this.block = _block;
         }
@@ -29,6 +31,12 @@ public class WhitelistItem {
         }
         if(_pistonBehavior != null){
             this.pistonBehavior = _pistonBehavior;
+        }
+        if(_lightLevel != null){
+            this.lightLevel = _lightLevel;
+        }
+        if(_biome != null){
+            this.biome = _biome;
         }
     }
 
@@ -83,6 +91,14 @@ public class WhitelistItem {
 
         if (blastResistance != null) {
             joiner.add("blastResistance: " + blastResistance);
+        }
+
+        if (lightLevel != null) {
+            joiner.add("lightLevel: " + lightLevel);
+        }
+
+        if (biome != null) {
+            joiner.add("biome: " + biome);
         }
 
         if (hasNeighbors()) {
