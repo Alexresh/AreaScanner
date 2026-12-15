@@ -37,12 +37,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static fi.dy.masa.malilib.render.RenderUtils.renderAreaOutline;
 
 public class RenderUtil {
-    public static final List<BlockPos> renderBlocksList = new CopyOnWriteArrayList<>();
-    public static final List<ChunkPos> renderChunksList = new CopyOnWriteArrayList<>();
+    public static volatile List<BlockPos> renderBlocksList = List.of();
+    public static volatile List<ChunkPos> renderChunksList = List.of();
     private static final Minecraft client = Minecraft.getInstance();
 
     private static final ByteBufferBuilder allocator = new ByteBufferBuilder(1024 * 1024 * 2); // 2 MB
     private static BufferBuilder buffer;
+    private static final int MAX_VERTEX_COUNT = 16_777_215;
+    private static int bufferedVertices = 0;
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1f, 1f, 1f, 1f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
@@ -84,9 +86,7 @@ public class RenderUtil {
             try {
 
                 context.matrices().pushPose();
-                if (buffer == null) {
-                    buffer = new BufferBuilder(allocator, BLOCKS_RENDER.getVertexFormatMode(), BLOCKS_RENDER.getVertexFormat());
-                }
+                ensureBuffer();
                 prepareRenderChunks(context);
 
                 prepareRenderBlocksOptimized(context);
@@ -98,7 +98,7 @@ public class RenderUtil {
                 context.matrices().popPose();
                 renderAll(Minecraft.getInstance(), BLOCKS_RENDER, context.matrices());
             }catch (Exception ignored){
-
+                releaseBuffer();
             }
 
         }
@@ -107,7 +107,8 @@ public class RenderUtil {
 
 
     private static void prepareRenderChunks(WorldRenderContext context){
-        if(renderChunksList.isEmpty()) return;
+        List<ChunkPos> chunks = renderChunksList;
+        if(chunks.isEmpty()) return;
         PoseStack matrices = context.matrices();
         Vec3 camera = context.worldState().cameraRenderState.pos;
 
@@ -118,8 +119,8 @@ public class RenderUtil {
         boolean checkChunkDist = maxChunkDist >= 0;
         int maxDistSq = maxChunkDist * maxChunkDist;
 
-        for (int i = 0; i < renderChunksList.size(); i++) {
-            ChunkPos pos = renderChunksList.get(i);
+        for (int i = 0; i < chunks.size(); i++) {
+            ChunkPos pos = chunks.get(i);
             double centerX = (pos.x << 4) + 8.5;
             double centerZ = (pos.z << 4) + 8.5;
 
@@ -136,7 +137,8 @@ public class RenderUtil {
     }
 
     private static void prepareRenderBlocksOptimized(WorldRenderContext context) {
-        if(renderBlocksList.isEmpty()) return;
+        List<BlockPos> blocks = renderBlocksList;
+        if(blocks.isEmpty()) return;
 
         PoseStack matrices = context.matrices();
         Vec3 camera = context.worldState().cameraRenderState.pos;
@@ -170,7 +172,7 @@ public class RenderUtil {
         if(Config.Generic.GROUP_RENDER.getBooleanValue()){
             if(blockGroupsDirty){
                 blockGroupsDirty = false;
-                cachedGroups = ConnectedBlockFinder.findGroups(renderBlocksList);
+                cachedGroups = ConnectedBlockFinder.findGroups(blocks);
             }
             for (int i = 0; i < cachedGroups.size(); i ++) {
                 double relX = cachedGroups.get(i).centerX + 0.5 - camera.x;
@@ -185,7 +187,7 @@ public class RenderUtil {
                 }
             }
         }else{
-            for (BlockPos pos : renderBlocksList) {
+            for (BlockPos pos : blocks) {
                 double relX = pos.getX() + 0.5 - camera.x;
                 double relY = pos.getY() + 0.5 - camera.y;
                 double relZ = pos.getZ() + 0.5 - camera.z;
@@ -230,14 +232,14 @@ public class RenderUtil {
         float ry2 = (float)(y2 - camera.y);
         float rz2 = (float)(z2 - camera.z);
 
-        buffer.addVertex(matrix, rx1, ry1, rz1).setColor(color);
-        buffer.addVertex(matrix, rx2, ry1, rz2).setColor(color);
-        buffer.addVertex(matrix, rx2, ry2, rz2).setColor(color);
-        buffer.addVertex(matrix, rx1, ry2, rz1).setColor(color);
-        buffer.addVertex(matrix, rx2, ry1, rz1).setColor(color);
-        buffer.addVertex(matrix, rx1, ry1, rz2).setColor(color);
-        buffer.addVertex(matrix, rx1, ry2, rz2).setColor(color);
-        buffer.addVertex(matrix, rx2, ry2, rz1).setColor(color);
+        putVertex(matrix, rx1, ry1, rz1, color);
+        putVertex(matrix, rx2, ry1, rz2, color);
+        putVertex(matrix, rx2, ry2, rz2, color);
+        putVertex(matrix, rx1, ry2, rz1, color);
+        putVertex(matrix, rx2, ry1, rz1, color);
+        putVertex(matrix, rx1, ry1, rz2, color);
+        putVertex(matrix, rx1, ry2, rz2, color);
+        putVertex(matrix, rx2, ry2, rz1, color);
 
     }
 
@@ -261,45 +263,45 @@ public class RenderUtil {
     private static void addBoxFaces(Matrix4f positionMatrix, int x, int y, int z, Vec3 camera, int color, boolean up, boolean down, boolean north, boolean south, boolean east, boolean west) {
 
         if(up){
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
         }
 
         if(down){
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
         }
 
         if(north){
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
         }
 
         if(south){
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
         }
 
         if(west){
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
         }
 
         if(east){
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z)).setColor(color);
-            buffer.addVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z)).setColor(color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z + 1 - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z - camera.z), color);
+            putVertex(positionMatrix, (float)(x + 1 - camera.x), (float)(y + 1 - camera.y), (float)(z + 1 - camera.z), color);
         }
 
     }
@@ -341,66 +343,83 @@ public class RenderUtil {
 
         float rW = (float)(rightX * halfW);
         float rH_up = (float)(upX * halfH);
-        buffer.addVertex(viewMatrix, cx - rW - rH_up, cy - (float)(rightY * halfW) - (float)(upY * halfH), cz - (float)(rightZ * halfW) - (float)(upZ * halfH)).setColor(color);
-        buffer.addVertex(viewMatrix, cx + rW - rH_up, cy + (float)(rightY * halfW) - (float)(upY * halfH), cz + (float)(rightZ * halfW) - (float)(upZ * halfH)).setColor(color);
-        buffer.addVertex(viewMatrix, cx + rW + rH_up, cy + (float)(rightY * halfW) + (float)(upY * halfH), cz + (float)(rightZ * halfW) + (float)(upZ * halfH)).setColor(color);
-        buffer.addVertex(viewMatrix, cx - rW + rH_up, cy - (float)(rightY * halfW) + (float)(upY * halfH), cz - (float)(rightZ * halfW) + (float)(upZ * halfH)).setColor(color);
+        putVertex(viewMatrix, cx - rW - rH_up, cy - (float)(rightY * halfW) - (float)(upY * halfH), cz - (float)(rightZ * halfW) - (float)(upZ * halfH), color);
+        putVertex(viewMatrix, cx + rW - rH_up, cy + (float)(rightY * halfW) - (float)(upY * halfH), cz + (float)(rightZ * halfW) - (float)(upZ * halfH), color);
+        putVertex(viewMatrix, cx + rW + rH_up, cy + (float)(rightY * halfW) + (float)(upY * halfH), cz + (float)(rightZ * halfW) + (float)(upZ * halfH), color);
+        putVertex(viewMatrix, cx - rW + rH_up, cy - (float)(rightY * halfW) + (float)(upY * halfH), cz - (float)(rightZ * halfW) + (float)(upZ * halfH), color);
 
     }
 
     private static void newRenderFilledBox(Matrix4f positionMatrix, double x1, double y1, double z1, double x2, double y2, double z2, Vec3 camera, int color) {
 
         //up
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
 
         //down
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
 
         //north
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
 
         //south
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
 
         //west
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
 
         //east
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y1 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y2 - camera.y), (float)(z2 - camera.z), color);
     }
 
     private static void filledPlane(Matrix4f positionMatrix, double x1, double z1, double x2, double z2, double y, Vec3 camera, int color){
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z)).setColor(color);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z)).setColor(color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z), color);
+        putVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z), color);
+        putVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z), color);
     }
 
-    private static void filledPlane(Matrix4f positionMatrix, double x1, double z1, double x2, double z2, double y, Vec3 camera, Color4f color){
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z)).setColor(color.r, color.g, color.b, color.a);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z2 - camera.z)).setColor(color.r, color.g, color.b, color.a);
-        buffer.addVertex(positionMatrix, (float)(x2 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z)).setColor(color.r, color.g, color.b, color.a);
-        buffer.addVertex(positionMatrix, (float)(x1 - camera.x), (float)(y - camera.y), (float)(z1 - camera.z)).setColor(color.r, color.g, color.b, color.a);
+    private static void putVertex(Matrix4f matrix, float x, float y, float z, int color) {
+        if (bufferedVertices >= MAX_VERTEX_COUNT) flushSegment();
+        buffer.addVertex(matrix, x, y, z).setColor(color);
+        bufferedVertices++;
     }
 
+    private static void ensureBuffer() {
+        if (buffer == null) {
+            buffer = new BufferBuilder(allocator, BLOCKS_RENDER.getVertexFormatMode(), BLOCKS_RENDER.getVertexFormat());
+        }
+    }
+
+    private static void flushSegment() {
+        if (buffer != null) {
+            renderAll(Minecraft.getInstance(), BLOCKS_RENDER, null);
+        }
+        ensureBuffer();
+        bufferedVertices = 0;
+    }
+
+    private static void releaseBuffer() {
+        buffer = null;
+        bufferedVertices = 0;
+    }
 
     public static void renderAll(Minecraft client, RenderPipeline pipeline, PoseStack matrices) {
         if (buffer == null) return;
@@ -409,13 +428,13 @@ public class RenderUtil {
         try {
             builtBuffer = buffer.buildOrThrow();
         } catch (IllegalStateException e) {
-            buffer = null;
+            releaseBuffer();
             return;
         }
 
         if (builtBuffer.drawState().vertexCount() == 0) {
             builtBuffer.close();
-            buffer = null;
+            releaseBuffer();
             return;
         }
 
@@ -428,7 +447,7 @@ public class RenderUtil {
         draw(client, pipeline, builtBuffer, vertexBuffer, matrices);
 
         builtBuffer.close();
-        buffer = null;
+        releaseBuffer();
     }
 
     private static void draw(Minecraft client, RenderPipeline pipeline, MeshData builtBuffer, GpuBuffer vertexBuffer, PoseStack matrices) {
@@ -483,7 +502,7 @@ public class RenderUtil {
             renderPass.drawIndexed(0, 0, drawParameters.indexCount(), 1);
         }
 
-        builtBuffer.close();
+        vertexBuffer.close();
         if (sortState != null) {
             indices.close();
         }
@@ -492,13 +511,14 @@ public class RenderUtil {
 
     public static void lookRandomSelectedBlock(){
         if(client.player == null || renderBlocksList.isEmpty()) return;
+        List<BlockPos> blocks = renderBlocksList;
         Random random = new Random();
-        BlockPos pos = renderBlocksList.get(random.nextInt(renderBlocksList.size()));
+        BlockPos pos = blocks.get(random.nextInt(blocks.size()));
         client.player.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(pos.getX(), pos.getY(), pos.getZ()));
     }
     public static void clearRender(){
-        renderBlocksList.clear();
-        renderChunksList.clear();
+        renderBlocksList = List.of();
+        renderChunksList = List.of();
     }
 
     public static void onDataUpdated() {
@@ -506,10 +526,10 @@ public class RenderUtil {
     }
 
 
-    public static void updateAll(HashSet<BlockPos> blocks, HashSet<ChunkPos> chunks){
+    public static void updateAll(Set<BlockPos> blocks, Set<ChunkPos> chunks){
         if(Config.Generic.MAIN_RENDER.getBooleanValue()){
-            renderBlocksList.addAll(blocks);
-            renderChunksList.addAll(chunks);
+            renderBlocksList = List.copyOf(blocks);
+            renderChunksList = List.copyOf(chunks);
         }
     }
 
