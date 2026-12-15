@@ -21,12 +21,14 @@ import ru.obabok.common.model.Whitelist;
 import ru.obabok.common.model.WhitelistException;
 
 import java.util.HashSet;
+import java.util.Set;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Scan {
-    public static volatile HashSet<BlockPos> selectedBlocks = new HashSet<>();
-    public static volatile HashSet<ChunkPos> unloadedChunks = new HashSet<>();
+    public static volatile Set<BlockPos> selectedBlocks = ConcurrentHashMap.newKeySet();
+    public static volatile Set<ChunkPos> unloadedChunks = ConcurrentHashMap.newKeySet();
     private static volatile Whitelist whitelist;
     private static volatile BlockArea area;
     private static volatile boolean processing = false;
