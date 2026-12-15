@@ -99,8 +99,9 @@ public class HudRender {
             addScanStatus();
 
             try {
-                if(!Scan.selectedBlocks.isEmpty()){
-                    BlockPos pos = Scan.selectedBlocks.iterator().next();
+                Iterator<BlockPos> selectedIt = Scan.selectedBlocks.iterator();
+                if (selectedIt.hasNext()) {
+                    BlockPos pos = selectedIt.next();
                     lines.add(Component.literal("Selected blocks: %d -> [%d, %d, %d]".formatted(Scan.selectedBlocks.size(), pos.getX(), pos.getY(), pos.getZ())));
                 }
                 if((!Scan.selectedBlocks.isEmpty() || !Scan.unloadedChunks.isEmpty()) && (Config.Generic.LOD2_HUD.getBooleanValue() || Config.Generic.UNLOADED_CHUNK_HUD_RENDER.getBooleanValue())){
@@ -113,7 +114,7 @@ public class HudRender {
                     renderClusteredDots(guiGraphicsExtractor);
                 }
             }catch (Exception exception){
-                LOGGER.error(exception.getMessage());
+                LOGGER.error("Selected blocks HUD error", exception);
             }
 
             if(!Scan.unloadedChunks.isEmpty()){
@@ -123,7 +124,7 @@ public class HudRender {
                         lines.add(Component.literal("Unchecked chunks: %d -> %s".formatted(Scan.unloadedChunks.size(), iterator.next().toString())));
                     }
                 }catch (Exception exception){
-                    LOGGER.error(exception.getMessage());
+                    LOGGER.error("Unloaded chunks HUD error", exception);
                 }
 
             }
@@ -314,8 +315,9 @@ public class HudRender {
 
         if(Config.Generic.LOD2_HUD.getBooleanValue()){
             Map<Long, BlockPos> blockClusters = new HashMap<>();
-            for (int i = 0; i < RenderUtil.renderBlocksList.size(); i++) {
-                BlockPos pos = RenderUtil.renderBlocksList.get(i);
+            List<BlockPos> blocks = RenderUtil.renderBlocksList;
+            for (int i = 0; i < blocks.size(); i++) {
+                BlockPos pos = blocks.get(i);
                 double dx = pos.getX() + 0.5 - camX;
                 double dz = pos.getZ() + 0.5 - camZ;
                 double distXZ = Math.sqrt(dx * dx + dz * dz);
@@ -344,8 +346,9 @@ public class HudRender {
         }
 
         if (Config.Generic.UNLOADED_CHUNK_HUD_RENDER.getBooleanValue()) {
-            for (int i = 0; i < RenderUtil.renderChunksList.size(); i++) {
-                ChunkPos chunkPos = RenderUtil.renderChunksList.get(i);
+            List<ChunkPos> chunks = RenderUtil.renderChunksList;
+            for (int i = 0; i < chunks.size(); i++) {
+                ChunkPos chunkPos = chunks.get(i);
 
                 double chunkCenterX = chunkPos.getMinBlockX() + 8.0;
                 double chunkCenterZ = chunkPos.getMinBlockZ() + 8.0;
