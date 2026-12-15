@@ -11,6 +11,7 @@ import ru.obabok.common.References;
 
 import java.util.HashSet;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.*;
 
 
@@ -18,8 +19,8 @@ import java.util.concurrent.*;
 public class ChunkScheduler {
 
     private static final Queue<ChunkPos> chunkQueue = new ConcurrentLinkedQueue<>();
-    private static ScheduledExecutorService schedulerChunk = Executors.newScheduledThreadPool(0);
-    private static ScheduledExecutorService schedulerRender = Executors.newScheduledThreadPool(0);
+    private static ScheduledExecutorService schedulerChunk = Executors.newScheduledThreadPool(1);
+    private static ScheduledExecutorService schedulerRender = Executors.newScheduledThreadPool(1);
     private static ScheduledFuture<?> chunkScheduledFuture;
     private static ScheduledFuture<?> renderScheduledFuture;
     private static long period = 30;
@@ -48,7 +49,7 @@ public class ChunkScheduler {
                     Scan.processChunk(Minecraft.getInstance().level, chunkPos);
                 }
             }catch (Throwable e){
-                References.LOGGER.error(e.getMessage());
+                References.LOGGER.error("Chunk processing error", e);
             }
 
         }, 0, period, TimeUnit.MILLISECONDS);
@@ -58,14 +59,11 @@ public class ChunkScheduler {
             if (!isRunning) return;
             try {
                 if(Scan.renderDirty){
-                    RenderUtil.clearRender();
                     if(Config.Generic.OBSIDIAN_PREDICTOR.getBooleanValue()){
                         //vibecode warning
-                        HashSet<ChunkPos> unloadedChunks = new HashSet<>(Scan.unloadedChunks);
-                        unloadedChunks.addAll(AsyncObsidianPredictor.getUnloadedChunks());
-                        synchronized (Scan.selectedBlocks) {
-                            RenderUtil.updateAll(Scan.selectedBlocks, unloadedChunks);
-                        }
+                        Set<ChunkPos> mergedChunks = new HashSet<>(Scan.unloadedChunks);
+                        mergedChunks.addAll(AsyncObsidianPredictor.getUnloadedChunks());
+                        RenderUtil.updateAll(Scan.selectedBlocks, mergedChunks);
                         //vibecode warning
                     } else {
                         RenderUtil.updateAll(Scan.selectedBlocks, Scan.unloadedChunks);
@@ -75,7 +73,9 @@ public class ChunkScheduler {
                     Scan.renderDirty = false;
                     RenderUtil.onDataUpdated();
                 }
-            }catch (Throwable ignored){}
+            }catch (Throwable e){
+                References.LOGGER.error("Render update error", e);
+            }
 
         }, 0, 500, TimeUnit.MILLISECONDS);
 
