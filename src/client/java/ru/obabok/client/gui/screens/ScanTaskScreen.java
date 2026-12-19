@@ -47,7 +47,11 @@ public class ScanTaskScreen extends ScreenPlus {
     protected ScanTaskScreen(Screen parent) {
         super(Component.literal("Scan task screen"));
         this.parent = parent;
-        if(Minecraft.getInstance().player == null) Minecraft.getInstance().gui.setScreen(parent);
+        if(Minecraft.getInstance().player == null){
+            Minecraft.getInstance().gui.setScreen(parent);
+            initialBox = new BlockArea();
+            return;
+        }
         BlockArea existing = Scan.getArea();
         if (existing == null || existing.getBoxes().isEmpty()) {
             this.initialBox = new BlockArea(new BlockBox(
@@ -65,6 +69,7 @@ public class ScanTaskScreen extends ScreenPlus {
         super(Component.literal("Scan task screen"));
         this.parent = parent;
         this.initialBox = range;
+        selectedBoxIndex = 0;
         Scan.setArea(initialBox);
     }
 
@@ -123,22 +128,23 @@ public class ScanTaskScreen extends ScreenPlus {
         addRenderableWidget(new StringWidget(x, y, 100, 20, Component.literal("Corner 1"), font));
 
         x+=20;
+        BlockPos[] corners = initialBox.getCorners(0);
         //X
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("X:"), font));
-        minX = createField(x, y, initialBox.getArea(0).min().getX());
+        minX = createField(x, y, corners[0].getX());
         Button btnMinX = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMinX, minX));
         //Y
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("Y:"), font));
-        minY = createField(x, y, initialBox.getArea(0).min().getY());
+        minY = createField(x, y, corners[0].getY());
         Button btnMinY = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMinY, minY));
         //Z
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("Z:"), font));
-        minZ = createField(x, y, initialBox.getArea(0).min().getZ());
+        minZ = createField(x, y, corners[0].getZ());
         Button btnMinZ = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMinZ, minZ));
 
@@ -155,21 +161,21 @@ public class ScanTaskScreen extends ScreenPlus {
         //maxX
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("X:"), font));
-        maxX = createField(x, y, initialBox.getArea(0).max().getX());
+        maxX = createField(x, y, corners[1].getX());
         Button btnMaxX = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMaxX, maxX));
 
         //maxY
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("Y:"), font));
-        maxY = createField(x, y, initialBox.getArea(0).max().getY());
+        maxY = createField(x, y, corners[1].getY());
         Button btnMaxY = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMaxY, maxY));
 
         //maxZ
         y+=rowHeight;
         addRenderableWidget(new StringWidget(x - 15, y, 15, 20, Component.literal("Z:"), font));
-        maxZ = createField(x, y, initialBox.getArea(0).max().getZ());
+        maxZ = createField(x, y, corners[1].getZ());
         Button btnMaxZ = createNudgeButton(x + 60, y);
         coordButtons.add(new CoordButton(btnMaxZ, maxZ));
 
@@ -306,14 +312,14 @@ public class ScanTaskScreen extends ScreenPlus {
         if (area == null || area.getBoxes().isEmpty()) return;
         selectedBoxIndex = Math.clamp(selectedBoxIndex, 0, area.getBoxes().size() - 1);
 
-        BlockBox box = area.getBoxes().get(selectedBoxIndex);
+        BlockPos[] corners = area.getCorners(selectedBoxIndex);
 
-        minX.setValue(String.valueOf(box.min().getX()));
-        minY.setValue(String.valueOf(box.min().getY()));
-        minZ.setValue(String.valueOf(box.min().getZ()));
-        maxX.setValue(String.valueOf(box.max().getX()));
-        maxY.setValue(String.valueOf(box.max().getY()));
-        maxZ.setValue(String.valueOf(box.max().getZ()));
+        minX.setValue(String.valueOf(corners[0].getX()));
+        minY.setValue(String.valueOf(corners[0].getY()));
+        minZ.setValue(String.valueOf(corners[0].getZ()));
+        maxX.setValue(String.valueOf(corners[1].getX()));
+        maxY.setValue(String.valueOf(corners[1].getY()));
+        maxZ.setValue(String.valueOf(corners[1].getZ()));
         regionLabel.setMessage(Component.literal("Region " + (selectedBoxIndex + 1) + "/" + area.getBoxes().size()));
     }
     @Override
@@ -464,12 +470,7 @@ public class ScanTaskScreen extends ScreenPlus {
         int maxYv = parseInt(maxY.getValue());
         int maxZv = parseInt(maxZ.getValue());
 
-        BlockBox updated = new BlockBox(
-                new BlockPos(Math.min(minXv, maxXv), Math.min(minYv, maxYv), Math.min(minZv, maxZv)),
-                new BlockPos(Math.max(minXv, maxXv), Math.max(minYv, maxYv), Math.max(minZv, maxZv))
-        );
-
-        area.setBox(selectedBoxIndex, updated);
+        area.setCorners(selectedBoxIndex, new BlockPos(minXv, minYv, minZv), new BlockPos(maxXv, maxYv, maxZv));
     }
 
     private int parseInt(String s) {
