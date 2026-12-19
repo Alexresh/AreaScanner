@@ -71,6 +71,10 @@ jar {
 	}
 }
 
+remapJar {
+	archiveAppendix = project.minecraft_version
+}
+
 publishing {
 	publications {
 		create("mavenJava", MavenPublication) {
