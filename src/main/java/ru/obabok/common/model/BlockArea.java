@@ -10,11 +10,13 @@ import java.util.List;
 
 public class BlockArea {
     private List<BlockBox> ranges = new ArrayList<>();
+    private List<BlockPos[]> cornerOrder = new ArrayList<>();
 
     public BlockArea(){}
 
     public BlockArea(BlockArea area){
         ranges = area.getBoxes();
+        cornerOrder = area.cornerOrder;
     }
 
     public BlockArea(BlockBox box){
@@ -35,14 +37,33 @@ public class BlockArea {
 
     public void clearAll(){
         ranges.clear();
+        cornerOrder.clear();
     }
 
     public void setBox(int index, BlockBox box) {
         ranges.set(index, box);
     }
 
+    public void setCorners(int index, BlockPos c1, BlockPos c2) {
+        ranges.set(index, new BlockBox(c1, c2));
+        while (cornerOrder.size() <= index) cornerOrder.add(null);
+        cornerOrder.set(index, new BlockPos[]{c1, c2});
+    }
+
+    public BlockPos[] getCornerOrder(int index) {
+        return index < cornerOrder.size() ? cornerOrder.get(index) : null;
+    }
+
+    public BlockPos[] getCorners(int index) {
+        if (index >= ranges.size()) throw new IndexOutOfBoundsException("No region " + index);
+        BlockPos[] raw = getCornerOrder(index);
+        return raw != null ? raw : new BlockPos[]{ranges.get(index).min(), ranges.get(index).max()};
+    }
+
     public void remove(int index){
+        boolean aligned = cornerOrder.size() == ranges.size();
         ranges.remove(index);
+        if (aligned) cornerOrder.remove(index);
     }
 
     public BlockBox getArea(int i){
@@ -55,6 +76,8 @@ public class BlockArea {
 
     public void add(BlockBox box){
         ranges.add(box);
+        while (cornerOrder.size() < ranges.size()) cornerOrder.add(null);
+        cornerOrder.set(ranges.size() - 1, new BlockPos[]{box.min(), box.max()});
     }
 
     public List<BlockBox> getBoxes(){
