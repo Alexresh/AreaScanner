@@ -150,7 +150,8 @@ public class ScanCommand {
             return 0;
         }
 
-        BlockBox removed = area.getBoxes().remove(index - 1);
+        BlockBox removed = area.getArea(index - 1);
+        area.remove(index - 1);
         ctx.getSource().sendFeedback(Component.literal("Removed region #" + index + ": " + formatBox(removed)).withColor(CommonColors.GRAY));
         return 1;
     }
@@ -170,10 +171,9 @@ public class ScanCommand {
             return 0;
         }
 
-        BlockBox newBox = BlockBox.of(from, to);
-        area.setBox(index - 1, newBox);
+        area.setCorners(index - 1, from, to);
 
-        ctx.getSource().sendFeedback(Component.literal("Edited region #" + index + ": " + formatBox(newBox)).withColor(CommonColors.HIGH_CONTRAST_DIAMOND));
+        ctx.getSource().sendFeedback(Component.literal("Edited region #" + index + ": " + formatBox(BlockBox.of(from, to))).withColor(CommonColors.HIGH_CONTRAST_DIAMOND));
         return 1;
     }
 
