@@ -19,6 +19,7 @@ import ru.obabok.client.gui.screens.VibeCodeAlertScreen;
 import ru.obabok.client.render.HudRender;
 import ru.obabok.client.render.RenderUtil;
 import ru.obabok.client.util.ObsidianPredictor.AsyncObsidianPredictor;
+import ru.obabok.client.util.ObsidianPredictor.LavaScanState;
 import ru.obabok.common.model.BlockArea;
 import ru.obabok.client.network.ClientNetwork;
 import ru.obabok.client.util.*;
@@ -83,6 +84,9 @@ public class AreaScannerClient implements ClientModInitializer {
 			LevelRenderEvents.END_MAIN.register(RenderUtil::render);
 			ChunkScheduler.startProcessing();
 			ClientLifecycleEvents.CLIENT_STOPPING.register(ChunkScheduler::stopProcessing);
+			// vibecode
+			ClientLifecycleEvents.CLIENT_STOPPING.register(client -> LavaScanState.flushPendingUpdate());
+			// vibecode
 			Config.Generic.MAIN_RENDER.setValueChangeCallback(_ -> {
 				Scan.renderDirty = true;
 			});
