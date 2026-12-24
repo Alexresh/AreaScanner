@@ -75,7 +75,8 @@ public class AsyncObsidianPredictor {
 
     public static void saveCurrentState() {
         if (markerDimension != null && !waypoints.isEmpty()) {
-            LavaScanState.save(markerDimension, waypoints, predictedObsidianBlocks, rememberedWaterFlows);
+            // Water flow memory is used by local rechecks in this session.
+            LavaScanState.save(markerDimension, waypoints, predictedObsidianBlocks);
         } else {
             LavaScanState.delete();
         }
@@ -255,10 +256,15 @@ public class AsyncObsidianPredictor {
         if (playerPos == null) return;
 
         List<LavaMarker> toRemove = new ArrayList<>();
+        // Persist partial clearance when a waypoint still tracks some lava.
+        boolean trackedLavaChanged = false;
         for (LavaMarker marker : waypoints) {
             if (marker.type == LavaMarker.Type.LAVA_WAYPOINT) {
+                int trackedBefore = marker.trackedLavaBlocks.size();
                 if (isLavaCleared(world, marker, playerPos)) {
                     toRemove.add(marker);
+                } else if (marker.trackedLavaBlocks.size() != trackedBefore) {
+                    trackedLavaChanged = true;
                 }
             } else {
                 if (isBlastResistantCleared(world, marker.pos, playerPos)) {
@@ -303,6 +309,8 @@ public class AsyncObsidianPredictor {
             if (!recheckPositions.isEmpty() && isRechecking.compareAndSet(false, true)) {
                 recheckLocalArea(world, recheckPositions.get(0));
             }
+        } else if (trackedLavaChanged) {
+            saveCurrentState();
         }
     }
 
@@ -416,6 +424,8 @@ public class AsyncObsidianPredictor {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 net.minecraft.world.level.chunk.ChunkAccess chunk = world.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
                 if (chunk == null) {
+                    // Allow later rechecks after the required chunks load.
+                    isRechecking.set(false);
                     reportActionBar("[Obsidian Predictor] Cleared all nearby waypoints");
                     return;
                 }
@@ -492,9 +502,10 @@ public class AsyncObsidianPredictor {
                         }
                     }
                     rememberedWaterFlows.addAll(output.waterFlowPoints);
-                    saveCurrentState();
 
                     if (newFormationsCount > 0) {
+                        // A flow-only recheck leaves the saved waypoints unchanged.
+                        saveCurrentState();
                         reportActionBar("[Obsidian Predictor] Recheck found " + newFormationsCount + " new obsidian formation(s)!");
                     } else {
                         reportActionBar("[Obsidian Predictor] Area clear (no new obsidian formed)");

@@ -30,7 +30,10 @@ public class ObsidianScanner {
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST
     };
-    private static final Direction[] DIRECTIONS = Direction.values();
+    // Levels 10-17 spread from real sources and cross one layer without collisions.
+    private static final int DRY = 9;
+    private static final int FALLING = 8;
+    private static final int SOURCE_OFFSET = 10;
     private static final Set<Block> AIRLIKE = loadAirlikeBlocks();
     private static final Set<Block> TOUGH_BLOCKS = blocks(
             "minecraft:obsidian", "minecraft:vault", "minecraft:trial_spawner",
@@ -112,75 +115,26 @@ public class ObsidianScanner {
     public static ScanOutput scan(byte[] blockData, int minX, int minY, int minZ, int width, int height, int depth,
                                   Map<BlockPos, LavaMarker.Type> specialBlocks,
                                   Consumer<Integer> progressCallback) {
-        if (blockData == null || width <= 0 || height <= 0 || depth <= 0) {
-            return new ScanOutput(Collections.emptyList(), Collections.emptySet(), Collections.emptySet());
-        }
-        int maxY = minY + height - 1;
-        short[] layerMatrix = new short[Math.multiplyExact(width, depth)];
-        Arrays.fill(layerMatrix, (short) 9);
-        Map<Integer, Set<Long>> floodedLava = new HashMap<>();
-        Map<Integer, Set<Long>> focusedFloodedLava = new HashMap<>();
-        Set<BlockPos> blastResistantBlocks = new HashSet<>();
-        List<LavaMarker> waypoints = new ArrayList<>();
-        Set<BlockPos> predictedObsidian = new HashSet<>();
-        Set<BlockPos> waterFlowPoints = new HashSet<>();
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-
-        for (int y = maxY; y >= minY; y--) {
-            Set<Point2> sources = new HashSet<>();
-            List<Point2> flows = new ArrayList<>();
-
-            for (int x = 0; x < width; x++) {
-                for (int z = 0; z < depth; z++) {
-                    mutable.set(minX + x, y, minZ + z);
-                    byte state = getBlock(blockData, minX, minY, minZ, width, depth, x + minX, y, z + minZ);
-                    int index = x * depth + z;
-
-                    if (hasFlag(state, WATER_SOURCE)) {
-                        sources.add(new Point2(x, z));
-                    } else if ((hasFlag(state, AIRLIKE_BLOCK) || hasFlag(state, LOW_TERRAIN)) && layerMatrix[index] < 9) {
-                        flows.add(new Point2(x, z));
-                    }
-
-                    if (hasFlag(state, BLAST_RESISTANT)) {
-                        blastResistantBlocks.add(mutable.immutable());
-                    }
-                    layerMatrix[index] = 9;
-                }
-            }
-
-            for (Point2 source : sources) {
-                if (isEnclosedWaterSource(source, sources)) {
-                    layerMatrix[source.x * depth + source.z] = 0;
-                } else {
-                    simulateWater(blockData, source.x, y, source.z, minX, minY, minZ, width, depth,
-                            layerMatrix, 0, false, floodedLava, focusedFloodedLava, waterFlowPoints);
-                }
-            }
-
-            for (Point2 flow : flows) {
-                simulateWater(blockData, flow.x, y, flow.z, minX, minY, minZ, width, depth,
-                        layerMatrix, 8, true, floodedLava, focusedFloodedLava, waterFlowPoints);
-            }
-
-            resolveLavaMarkers(y, minX, minZ, depth, floodedLava, focusedFloodedLava, waypoints, predictedObsidian);
-            if (progressCallback != null) progressCallback.accept(y);
-        }
-
-        findBlastResistantMarkers(blastResistantBlocks, specialBlocks, waypoints);
-        return new ScanOutput(waypoints, predictedObsidian, waterFlowPoints);
+        return scan(blockData, minX, minY, minZ, width, height, depth, null, specialBlocks, progressCallback);
     }
 
     public static ScanOutput scanLocal(byte[] blockData, int minX, int minY, int minZ,
                                        int width, int height, int depth,
                                        Set<BlockPos> rememberedFlows,
                                        Map<BlockPos, LavaMarker.Type> specialBlocks) {
+        return scan(blockData, minX, minY, minZ, width, height, depth, rememberedFlows, specialBlocks, null);
+    }
+
+    // Shared layer simulation for full scans and local rechecks.
+    private static ScanOutput scan(byte[] blockData, int minX, int minY, int minZ, int width, int height, int depth,
+                                   Set<BlockPos> rememberedFlows, Map<BlockPos, LavaMarker.Type> specialBlocks,
+                                   Consumer<Integer> progressCallback) {
         if (blockData == null || width <= 0 || height <= 0 || depth <= 0) {
             return new ScanOutput(Collections.emptyList(), Collections.emptySet(), Collections.emptySet());
         }
         int maxY = minY + height - 1;
         short[] layerMatrix = new short[Math.multiplyExact(width, depth)];
-        Arrays.fill(layerMatrix, (short) 9);
+        Arrays.fill(layerMatrix, (short) DRY);
         Map<Integer, Set<Long>> floodedLava = new HashMap<>();
         Map<Integer, Set<Long>> focusedFloodedLava = new HashMap<>();
         Set<BlockPos> blastResistantBlocks = new HashSet<>();
@@ -190,7 +144,7 @@ public class ObsidianScanner {
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
 
         for (int y = maxY; y >= minY; y--) {
-            Set<Point2> sources = new HashSet<>();
+            Map<Point2, Integer> sources = new LinkedHashMap<>();
             List<Point2> flows = new ArrayList<>();
 
             for (int x = 0; x < width; x++) {
@@ -201,15 +155,14 @@ public class ObsidianScanner {
                     byte state = getBlock(blockData, minX, minY, minZ, width, depth, worldX, y, worldZ);
                     int index = x * depth + z;
 
-                    boolean isRememberedFlow = rememberedFlows != null && rememberedFlows.contains(mutable);
-
+                    int previousLevel = layerMatrix[index];
                     if (hasFlag(state, WATER_SOURCE)) {
-                        sources.add(new Point2(x, z));
+                        sources.put(new Point2(x, z), SOURCE_OFFSET);
+                    } else if (previousLevel > DRY) {
+                        sources.put(new Point2(x, z), 0);
                     } else if (hasFlag(state, AIRLIKE_BLOCK) || hasFlag(state, LOW_TERRAIN)) {
-                        if (layerMatrix[index] < 9) {
-                            flows.add(new Point2(x, z));
-                        } else if (isRememberedFlow && y == maxY) {
-                            // Ingress flow from above remembered from earlier scan!
+                        if (previousLevel < DRY
+                                || (rememberedFlows != null && y == maxY && rememberedFlows.contains(mutable))) {
                             flows.add(new Point2(x, z));
                         }
                     }
@@ -217,25 +170,27 @@ public class ObsidianScanner {
                     if (hasFlag(state, BLAST_RESISTANT)) {
                         blastResistantBlocks.add(mutable.immutable());
                     }
-                    layerMatrix[index] = 9;
+                    layerMatrix[index] = DRY;
                 }
             }
 
-            for (Point2 source : sources) {
-                if (isEnclosedWaterSource(source, sources)) {
+            for (Map.Entry<Point2, Integer> entry : sources.entrySet()) {
+                Point2 source = entry.getKey();
+                if (isEnclosedWaterSource(source, sources.keySet())) {
                     layerMatrix[source.x * depth + source.z] = 0;
                 } else {
                     simulateWater(blockData, source.x, y, source.z, minX, minY, minZ, width, depth,
-                            layerMatrix, 0, false, floodedLava, focusedFloodedLava, waterFlowPoints);
+                            layerMatrix, entry.getValue(), false, floodedLava, focusedFloodedLava, waterFlowPoints);
                 }
             }
 
             for (Point2 flow : flows) {
                 simulateWater(blockData, flow.x, y, flow.z, minX, minY, minZ, width, depth,
-                        layerMatrix, 8, true, floodedLava, focusedFloodedLava, waterFlowPoints);
+                        layerMatrix, FALLING, true, floodedLava, focusedFloodedLava, waterFlowPoints);
             }
 
-            resolveLavaMarkers(y, minX, minZ, depth, floodedLava, focusedFloodedLava, waypoints, predictedObsidian);
+            resolveLavaMarkers(y, minX, minZ, floodedLava, focusedFloodedLava, waypoints, predictedObsidian);
+            if (progressCallback != null) progressCallback.accept(y);
         }
 
         findBlastResistantMarkers(blastResistantBlocks, specialBlocks, waypoints);
@@ -257,7 +212,10 @@ public class ObsidianScanner {
             FlowNode node = queue.removeFirst();
             if (node.x < 0 || node.x >= width || node.z < 0 || node.z >= depth) continue;
             int index = node.x * depth + node.z;
-            if (node.level >= layerMatrix[index]) continue;
+            // Compare strength without the source offset. Falling water can replace any non-source level.
+            int level = node.level % SOURCE_OFFSET;
+            int oldLevel = layerMatrix[index] % SOURCE_OFFSET;
+            if (level == FALLING ? oldLevel == 0 : level >= oldLevel) continue;
 
             int worldX = minX + node.x;
             int worldZ = minZ + node.z;
@@ -271,16 +229,16 @@ public class ObsidianScanner {
             if (waterFlowPoints != null) {
                 waterFlowPoints.add(new BlockPos(worldX, y, worldZ));
             }
-            if (node.level == terminalWaterLevel || y <= minY) continue;
+            if (level >= terminalWaterLevel || y <= minY) continue;
 
-            int nextLevel = (node.level + 1) % 8;
+            int nextLevel = node.level + 1;
             byte below = getBlock(blockData, minX, minY, minZ, width, depth, worldX, y - 1, worldZ);
-            if (node.level == 0 || !attractsVerticalFlow(below)) {
+            if (level == 0 || !attractsVerticalFlow(below)) {
                 for (Direction direction : HORIZONTAL) {
                     queue.addLast(new FlowNode(node.x + direction.getStepX(), node.z + direction.getStepZ(), nextLevel));
                 }
             } else if (checkCollisions) {
-                terminalWaterLevel = node.level;
+                terminalWaterLevel = level;
             }
 
             if (hasFlag(below, LAVA_SOURCE)) {
@@ -293,7 +251,7 @@ public class ObsidianScanner {
         }
     }
 
-    private static void resolveLavaMarkers(int y, int minX, int minZ, int depth,
+    private static void resolveLavaMarkers(int y, int minX, int minZ,
                                            Map<Integer, Set<Long>> floodedLava,
                                            Map<Integer, Set<Long>> focusedFloodedLava,
                                            List<LavaMarker> waypoints,
