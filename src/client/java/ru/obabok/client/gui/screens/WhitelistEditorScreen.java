@@ -285,7 +285,23 @@ public class WhitelistEditorScreen extends ScreenPlus {
         Whitelist quarry = new Whitelist(new ArrayList<>(){{
             add(new WhitelistItem(null, null, null, "=IMMOVABLE", null, null));
             add(new WhitelistItem(null, null, ">9", "≠DESTROY", null, null));
-            //glazed terracota doesn't exist, it can't hurt you
+            add(new WhitelistItem("=minecraft:tnt", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:white_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:light_gray_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:gray_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:black_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:brown_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:red_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:orange_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:yellow_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:lime_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:green_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:cyan_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:light_blue_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:blue_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:purple_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:magenta_glazed_terracotta", null, null, null, null, null));
+            add(new WhitelistItem("=minecraft:pink_glazed_terracotta", null, null, null, null, null));
         }}, "Quarry");
 
         list.add(worldEater);
