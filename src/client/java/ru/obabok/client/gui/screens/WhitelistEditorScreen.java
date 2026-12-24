@@ -284,6 +284,7 @@ public class WhitelistEditorScreen extends ScreenPlus {
         Whitelist quarry = new Whitelist(new ArrayList<>(){{
             add(new WhitelistItem(null, null, null, "=IMMOVABLE", null, null));
             add(new WhitelistItem(null, null, ">9", "≠DESTROY", null, null));
+            add(new WhitelistItem("=minecraft:tnt", null, null, null, null, null));
             Blocks.GLAZED_TERRACOTTA.forEach(block -> add(new WhitelistItem("=" + BuiltInRegistries.BLOCK.getKey(block), null, null, null, null, null)));
         }}, "Quarry");
 
